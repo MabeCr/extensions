@@ -1,0 +1,54 @@
+{
+  "key": "ham2k-wsjtx-integration",
+  "name": "WSJT-X",
+  "version": "0.1.0",
+  "api": 32,
+  "description": "Integrate with WSJT-X over UDP. Listen to QSOs, send commands and more",
+  "category": "integration",
+  "icon": "lan-connect",
+  "keywords": [
+    "wsjt-x",
+    "wsjtx",
+    "ft8",
+    "ft4",
+    "digital",
+    "udp",
+    "listen",
+    "network"
+  ],
+  "hooks": [
+    "integration"
+  ],
+  "protocols": {
+    "wsjtx": [
+      "listen"
+    ]
+  },
+  "requiresCapture": true,
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  },
+  "translations": {
+    "es": {
+      "name": "WSJT-X",
+      "description": "Integración con WSJT-X por UDP. Escucha QSOs, envía comandos y más",
+      "keywords": [
+        "wsjt-x",
+        "wsjtx",
+        "ft8",
+        "ft4",
+        "digital",
+        "udp",
+        "escuchar",
+        "red"
+      ]
+    }
+  }
+}

@@ -321,6 +321,14 @@ band map, a contest map and Logbook of the World uploads:
   `assets/`; it refuses to run in the web build, where secure storage keeps
   the key that unlocks a credential beside it.
 
+- **`ham2k-n1mm-integration`** and **`ham2k-wsjtx-integration`** listen for
+  N1MM Logger+ and WSJT-X on the local network and hand the contacts they
+  log to the app's captured QSOs (extension API 32: a listener integration,
+  `host.protocols` and `host.captures`). N1MM's edits and deletes follow a
+  contact by N1MM's own id, into the log too. Each keys a contact as the
+  app's own listener for that program did, before these took its place, so
+  they follow the contacts it captured too.
+
 The SVG reference panels carry `ki2d-` keys and install from a file.
 See [dashboard development](extensions/dashboard/README.md) for building and
 packaging them; they require the experimental SVG host APIs.
