@@ -24,19 +24,21 @@
     "typecheck": "tsc --noEmit"
   },
   "//peerDependencies": [
-    "The SDK and the geo library are provided by the extension that consumes",
-    "this package: the host carries one copy of each, which the bundle is",
-    "rewritten to use at build time."
+    "The SDK and the geo and format libraries are provided by the extension that",
+    "consumes this package: the host carries one copy of each, which the bundle",
+    "is rewritten to use at build time."
   ],
   "peerDependencies": {
     "@ham2k/extension-sdk": "^1.22.0",
-    "@ham2k/lib-geo-tools": "^1.0.0"
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0"
   },
   "devDependencies": {
     "@ham2k/extension-sdk": "^1.22.0",
     "@ham2k/lib-callsigns": "^1.0.2",
     "@ham2k/lib-country-files": "^1.0.202605301",
     "@ham2k/lib-dxcc-data": "^1.0.1",
+    "@ham2k/lib-format-tools": "^1.2.0",
     "@ham2k/lib-geo-tools": "^1.1.1",
     "@ham2k/lib-operation-data": "^1.1.3",
     "i18next": "^23.11.5",

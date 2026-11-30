@@ -11,6 +11,7 @@
 
 import { createCachedTranslator } from "@ham2k/extension-sdk"
 import { cleanLocationParams } from "@ham2k/lib-geo-tools"
+import { markedName } from "./name.ts"
 import type { AnnotatedCallInfo, CallInfoLookup } from "@ham2k/extension-sdk"
 
 import en from "./i18n/en.json" with { type: "json" }
@@ -145,7 +146,9 @@ export async function lookupCallRecord(
     } catch {
       currentCall = undefined
     }
-    answer.name = `${answer.name} ${currentCall ? status.t("currently", { call: currentCall }) : status.t("inactive")}`
+    // In HaLo's own form first, or its tidying of the name tears the mark
+    // into it (see ./name.ts).
+    answer.name = markedName(answer.name, currentCall ? status.t("currently", { call: currentCall }) : status.t("inactive"))
   }
   return answer
 }

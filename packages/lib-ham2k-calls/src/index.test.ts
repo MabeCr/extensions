@@ -6,6 +6,7 @@ import assert from "node:assert/strict"
 
 import { callRecordLookup, currentCallAmong, isInactiveRecord, lookupCallRecord, tFor } from "./index.ts"
 import type { CallRecordSource } from "./index.ts"
+import { displayName, markedName } from "./name.ts"
 import { OFFLINE_SOURCE, registerOfflineCalls } from "./offline.ts"
 
 const records =
@@ -68,22 +69,22 @@ test("a cancelled call says so beside the name, and who the holder is now", asyn
       return currentCallAmong(KI2D_HOLDER, record.call as string)
     },
   })
-  assert.equal(answer?.name, "Delmont, Sebastian D (Currently KI2D)")
+  assert.equal(answer?.name, "Sebastian D Delmont (Currently KI2D)")
   assert.deepEqual(asked, ["0029450111"])
 })
 
 test("an inactive call whose holder has no current call, or cannot be found, is only marked inactive", async () => {
   const none = await lookupCallRecord({ call: "W2ASD" } as any, records({ W2ASD }), "s", { ...en, currentCall: async () => undefined })
-  assert.equal(none?.name, "Delmont, Sebastian D (Inactive)")
+  assert.equal(none?.name, "Sebastian D Delmont (Inactive)")
   const failed = await lookupCallRecord({ call: "W2ASD" } as any, records({ W2ASD }), "s", {
     ...en,
     currentCall: async () => {
       throw new Error("offline")
     },
   })
-  assert.equal(failed?.name, "Delmont, Sebastian D (Inactive)")
+  assert.equal(failed?.name, "Sebastian D Delmont (Inactive)")
   const es = await lookupCallRecord({ call: "W2ASD" } as any, records({ W2ASD }), "s", { t: tFor({ locale: "es" }) })
-  assert.equal(es?.name, "Delmont, Sebastian D (Inactivo)")
+  assert.equal(es?.name, "Sebastian D Delmont (Inactivo)")
 })
 
 test("an active call, or one whose record has no status, keeps its name as it is, without asking who the holder is now", async () => {
@@ -100,6 +101,31 @@ test("only a cancelled, expired or terminated license is inactive, not a pending
   const inactive = (status?: string) => isInactiveRecord({ call: "N0X", status })
   assert.deepEqual([inactive("C"), inactive("E"), inactive("T")], [true, true, true])
   assert.deepEqual([inactive("A"), inactive("L"), inactive("X"), inactive(undefined)], [false, false, false, false])
+})
+
+test("a marked name is already in HaLo's form, so HaLo's tidying leaves the mark at the end", async () => {
+  // HaLo flips "Last, First" at the comma and recapitalizes an all-caps name;
+  // with the mark inside, "Mabe, Chris (Currently KM4BE)" came out as
+  // "Chris (Currently KM4BE) Mabe".
+  const KF8EMX = { call: "KF8EMX", country: "US", name: "Mabe, Chris", status: "C", frn: "0037161221" }
+  const answer = await lookupCallRecord({ call: "KF8EMX" } as any, records({ KF8EMX }), "s", { ...en, currentCall: async () => "KM4BE" })
+  assert.equal(answer?.name, "Chris Mabe (Currently KM4BE)")
+
+  assert.equal(displayName("MACDONALD, PAUL F"), "Paul F Macdonald", "an all-caps name is recapitalized")
+  assert.equal(displayName("MCMILLAN, JOHN"), "John McMillan")
+  assert.equal(displayName("CURTIS, OSCAR A, JR"), "Oscar A Curtis Jr", "a suffix goes back after the flip")
+  assert.equal(displayName("SMITH, JOHN, MD"), "John Smith, MD")
+  assert.equal(displayName("EWING, JR"), "Jr Ewing", "a one-word last name makes JR a given name")
+  assert.equal(displayName("Mcmillan, John"), "John Mcmillan", "a cased name keeps its source's spelling")
+  assert.equal(displayName("ARRL HQ, OPERATORS, CLUB"), "ARRL Hq, Operators, Club", "two commas: no flip")
+  // A credential keeps its comma unmarked, and loses it marked: one comma
+  // before the mark is one HaLo flips at, "MD (Inactive) John Smith".
+  assert.equal(markedName("SMITH, JOHN, MD", "(Inactive)"), "John Smith MD (Inactive)")
+  assert.equal(markedName("SMITH, JOHN, JR, MD", "(Inactive)"), "John Smith Jr MD (Inactive)")
+  assert.equal(markedName("SMITH,", "(Inactive)"), "Smith (Inactive)")
+  assert.equal(markedName("ARRL HQ, OPERATORS, CLUB", "(Inactive)"), "ARRL Hq, Operators, Club (Inactive)", "two commas are never flipped")
+  // Nothing HaLo would change: no comma left to flip, and mixed case.
+  for (const name of ["Chris Mabe", "Paul F Macdonald", "Sebastian D Delmont"]) assert.equal(displayName(name), name)
 })
 
 test("the holder's current call is their newest active amateur license, never a GMRS one or the call itself", () => {
