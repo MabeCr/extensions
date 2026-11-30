@@ -29,10 +29,11 @@ export function logbookKeysOf(ctx: HookContext): string[] {
 /// form encoding or contain a literal %, so keep the original on decode failure.
 export function parseReply(body: string): Record<string, string> {
   const decode = (text: string): string => {
+    const spaced = text.replace(/\+/g, " ")
     try {
-      return decodeURIComponent(text.replace(/\+/g, " "))
+      return decodeURIComponent(spaced)
     } catch {
-      return text
+      return spaced
     }
   }
   const reply: Record<string, string> = {}
@@ -49,11 +50,10 @@ const htmlEntities: Readonly<Record<string, string>> = {
 }
 
 function decodeHtmlPayload(adif: string): string {
-  return adif.replace(/&(amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-f]{1,6});/gi, (_, name: string) => {
+  return adif.replace(/&(amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-f]{1,6});/gi, (entity, name: string) => {
     if (name[0] !== "#") return htmlEntities[name.toLowerCase()]
     const point = name[1].toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1))
-    if (point > 0x10ffff) throw new Error("Invalid QRZ ADIF entity")
-    return String.fromCodePoint(point)
+    return point > 0x10ffff ? entity : String.fromCodePoint(point)
   })
 }
 
@@ -273,9 +273,9 @@ function fetchRecords(
   const tags = new RegExp(pattern, "gi")
   const nextTag = new RegExp(pattern, "iy")
   function atBoundary(index: number): boolean {
-    if (encoding === "plain") return index === adif.length || (index < adif.length && (adif[index] === "<" || ADIF_SPACE.includes(adif[index])))
     // Require a tag after any separator whitespace. Otherwise a field's
-    // declared length can appear to end on whitespace inside its value.
+    // declared length can appear to end on whitespace inside its value, and
+    // a reading that swallows the next field looks as good as the right one.
     while (index < adif.length && ADIF_SPACE.includes(adif[index])) index++
     nextTag.lastIndex = index
     return index === adif.length || nextTag.test(adif)
@@ -287,7 +287,7 @@ function fetchRecords(
   let id: number | undefined
   let lastField: string | undefined
   function malformed(detail: string): never {
-    throw new Error(t("pullAdifDetails", { detail, record: records.size + 1, count: count ?? "—", size: adif.length }))
+    throw new Error(t("pullAdifDetails", { detail, record: records.size + 1, reported: count ?? "—", size: adif.length }))
   }
   for (let tag = tags.exec(adif); tag; tag = tags.exec(adif)) {
     const name = (tag[1] ?? tag[2]).toLowerCase()
@@ -317,8 +317,9 @@ function fetchRecords(
       const value = adif.slice(tags.lastIndex, end)
       if (name === ID_FIELD) {
         if (id !== undefined) malformed(t("pullAdifTwoIdFields"))
-        id = Number(value)
-        if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id <= 0) malformed(t("pullAdifInvalidId"))
+        const idText = value.trim()
+        id = Number(idText)
+        if (!/^\d+$/.test(idText) || !Number.isSafeInteger(id) || id <= 0) malformed(t("pullAdifInvalidId"))
       }
       // HaLo decodes entities in each field after tokenizing. Protect literal
       // entities for that pass and write the resulting UTF-8 byte length.
@@ -344,7 +345,7 @@ async function readPage(
   const adif = reply.ADIF ?? ""
   const count = /^\d+$/.test(reply.COUNT ?? "") ? Number(reply.COUNT) : undefined
   const candidates: Map<number, string>[] = []
-  const failures: string[] = []
+  const scanFailures: string[] = []
   function scan(data: string, encoding: AdifEncoding) {
     // Prefer character lengths. Check the UTF-8 reading as well when they
     // can differ and use the page's record IDs to resolve disagreements.
@@ -352,15 +353,17 @@ async function readPage(
       try {
         const batch = fetchRecords(data, count, t, preferCharacters, encoding)
         if (batch.size > PAGE || (batch.size === 0 && count !== 0) || (count !== undefined && count < batch.size)) {
-          throw new Error(t("pullInvalidCount", { count: count ?? "—", records: batch.size }))
+          throw new Error(t("pullInvalidCount", { reported: count ?? "—", records: batch.size }))
         }
-        if (after > 0 && (!batch.has(after) || [...batch.keys()].some((id) => id < after))) {
+        // The previous page's last record repeats here unless it was deleted
+        // in between, as a push from another device does to an edited contact.
+        if ([...batch.keys()].some((id) => id < after)) {
           throw new Error(t("pullInvalidContinuation"))
         }
         candidates.push(batch)
       } catch (error) {
         if (!(error instanceof Error)) throw error
-        failures.push(error.message)
+        scanFailures.push(error.message)
       }
     }
   }
@@ -370,22 +373,23 @@ async function readPage(
   // lengths line up. Try it only if the verbatim field boundaries fail.
   if (escapedTags && candidates.length === 0) scan(decodeHtmlPayload(adif), "decodedPayload")
   const [chosen, alternate] = candidates
-  if (!chosen) throw new Error([...new Set(failures)].join(" / "))
+  if (!chosen) throw new Error([...new Set(scanFailures)].join(" / "))
+  // With a tag required after every value, two readings that find the same
+  // IDs but split a value differently need the value to contain a whole
+  // ADIF tag. The character reading, QRZ's own count, wins that tie.
   const idsAgree = !alternate || (chosen.size === alternate.size && [...chosen.keys()].every((id) => alternate.has(id)))
   if (idsAgree && (count === undefined || chosen.size === Math.min(count, PAGE))) return chosen
 
   // A plausible record boundary alone can't settle which IDs belong to
   // this page. Ask QRZ for the IDs without ADIF using the same selection.
   const index = await call({ KEY: key, ACTION: "FETCH", OPTION: ["TYPE:LOGIDS", ...options.slice(1)].join(",") })
-  const ids = index.LOGIDS?.split(",").map((part) => {
-    const id = part.trim()
-    return /^\d+$/.test(id) ? Number(id) : NaN
-  }) ?? []
+  const ids = index.LOGIDS?.split(",").map((part) => part.trim()).filter(Boolean)
+    .map((id) => (/^\d+$/.test(id) ? Number(id) : NaN)) ?? []
   if (index.RESULT !== "OK" || !ids.length || ids.some((id) => !Number.isSafeInteger(id) || id <= 0) || new Set(ids).size !== ids.length) {
     throw new Error(t("pullCannotVerifyIds"))
   }
   const verified = candidates.find((batch) => batch.size === ids.length && ids.every((id) => batch.has(id)))
-  if (!verified) throw new Error(t("pullIdListMismatch", { count: ids.length }))
+  if (!verified) throw new Error(t("pullIdListMismatch", { total: ids.length }))
   return verified
 }
 
@@ -412,16 +416,18 @@ export async function pull({ destination, cursor }: PullRequest, ctx: HookContex
       const reply = await call({ KEY: key, ACTION: "FETCH", OPTION: options.join(",") })
       const reason = reply.REASON?.trim()
       if (reply.RESULT !== "OK") {
-        // An empty logbook or no changes since the cursor can return FAIL.
-        // A rejected request can also return zero, so require an explicit
-        // no-match reason before treating FAIL as an empty selection.
-        if (after === 0 && reply.RESULT === "FAIL" && reply.COUNT === "0" && !reply.ADIF?.trim() &&
-            /^no log entries found[.!]?$/i.test(reason ?? "")) {
-          return { format: "adif", content: "<EOH>\n", cursor: startedOn, idField: ID_FIELD }
+        // QRZ answers an empty selection (an empty logbook, nothing changed
+        // since the cursor, or a later page whose overlap record was deleted)
+        // with FAIL, COUNT=0 and no REASON. A rejected request can look the
+        // same, so this keeps the incoming cursor: advancing it on a
+        // rejection would skip every contact changed before today for good.
+        if (reply.RESULT === "FAIL" && reply.COUNT === "0" && !reply.ADIF?.trim() &&
+            (!reason || /^no log entries found[.!]?$/i.test(reason))) {
+          return { format: "adif", content: `<EOH>\n${records.join("\n")}`, cursor, idField: ID_FIELD }
         }
         const result = /^[A-Z]+$/.test(reply.RESULT ?? "") ? reply.RESULT : t("pullMissingResult")
-        const count = /^\d+$/.test(reply.COUNT ?? "") ? `, COUNT=${reply.COUNT}` : ""
-        throw new Error(t("pullRejected", { result, count, reason: reason ? ` (${reason})` : "" }))
+        const counted = /^\d+$/.test(reply.COUNT ?? "") ? `, COUNT=${reply.COUNT}` : ""
+        throw new Error(t("pullRejected", { result, counted, reason: reason ? ` (${reason})` : "" }))
       }
       const batch = await readPage(reply, key, options, after, t)
       // AFTERLOGID is inclusive. Keep one overlapping record so a logbook

@@ -1,7 +1,7 @@
 {
   "key": "ham2k-qrz",
   "name": "QRZ.com Callsign Lookups",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "api": 31,
   "description": "Looks up callsign details with a QRZ.com account, and pushes your contacts to QRZ.com Logbook",
   "category": "lookup",

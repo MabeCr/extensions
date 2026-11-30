@@ -46,6 +46,8 @@ const pullLogbook = (cursor?: string) => qrz.runHook("transfer", "pull", {
 
 test("a reply decodes its form encoding", () => {
   assert.deepEqual(parseReply("RESULT=FAIL&REASON=duplicate+QSO%3A+W1AW&COUNT=0"), { RESULT: "FAIL", REASON: "duplicate QSO: W1AW", COUNT: "0" })
+  // A stray % stops the percent decode; its form-encoded spaces still read as spaces.
+  assert.equal(parseReply("RESULT=FAIL&REASON=Quota+at+100%").REASON, "Quota at 100%")
 })
 
 // A call with no logbook is usually another operator's in a shared log:
@@ -265,12 +267,49 @@ test("a short page with a larger matching count needs a corroborating ID list", 
   ])
 })
 
-test("a later page must continue from the previous page before any records are returned", async () => {
+// Raw tags make whitespace look like a field's end. Without requiring a tag
+// after it, the character reading of a byte-counted QTH ends inside the NAME
+// that follows and swallows it, and a code-point-counted comment loses its tail.
+test("raw ADIF lengths end only where a tag follows, whatever unit they count", async () => {
+  const byteCounted = "<QTH:18>東京都千代田<NAME:9>Taro Sato<APP_QRZLOG_LOGID:1>1<EOR>"
+  answer = (params) => status(params) ?? `RESULT=OK&COUNT=1&ADIF=${encodeURIComponent(byteCounted)}`
+  assert.equal((await pullLogbook()).content, "<EOH>\n" + byteCounted)
+
+  const pointCounted = "<COMMENT:6>😀😀😀 73<APP_QRZLOG_LOGID:1>1<EOR>"
+  answer = (params) => status(params) ?? `RESULT=OK&COUNT=1&ADIF=${encodeURIComponent(pointCounted)}`
+  assert.equal((await pullLogbook()).content, "<EOH>\n" + pointCounted.replace("COMMENT:6", "COMMENT:15"))
+})
+
+test("an ID list with an empty entry still verifies the page, and an ID may carry trailing space", async () => {
+  answer = (params) => status(params) ?? (params.OPTION.startsWith("TYPE:LOGIDS")
+    ? "RESULT=OK&COUNT=3&LOGIDS=1,"
+    : `RESULT=OK&COUNT=3&ADIF=${encodeURIComponent(qso(1))}`)
+  assert.equal((await pullLogbook()).content, "<EOH>\n" + qso(1))
+
+  const spaced = "<CALL:4>W1AW<APP_QRZLOG_LOGID:2>1 <EOR>"
+  answer = (params) => status(params) ?? `RESULT=OK&COUNT=1&ADIF=${encodeURIComponent(spaced)}`
+  assert.equal((await pullLogbook()).content, "<EOH>\n" + spaced)
+})
+
+// A record below the overlap means QRZ restarted the selection; a missing
+// overlap record was deleted in between (this extension's own push deletes and
+// re-sends an edited contact), and failing on it would fail a long pull for
+// an edit made on another device.
+test("a later page may not go back, but may lose the overlap record or come back empty", async () => {
   const first = Array.from({ length: 250 }, (_, i) => qso(i + 1)).join("")
-  answer = (params) => status(params) ?? (params.OPTION.endsWith("AFTERLOGID:0")
-    ? `RESULT=OK&COUNT=251&ADIF=${encodeURIComponent(first)}`
-    : `RESULT=OK&COUNT=1&ADIF=${encodeURIComponent(qso(251))}`)
+  const later = (reply: string) => (params: Record<string, string>) => status(params) ?? (/AFTERLOGID:0(,|$)/.test(params.OPTION)
+    ? `RESULT=OK&COUNT=250&ADIF=${encodeURIComponent(first)}`
+    : reply)
+  answer = later(`RESULT=OK&COUNT=2&ADIF=${encodeURIComponent(qso(249) + qso(251))}`)
   await assert.rejects(pullLogbook(), /page 2 .*did not continue/)
+
+  answer = later(`RESULT=OK&COUNT=1&ADIF=${encodeURIComponent(qso(251))}`)
+  assert.equal((await pullLogbook()).content, `<EOH>\n${Array.from({ length: 250 }, (_, i) => qso(i + 1)).join("\n")}\n${qso(251)}`)
+
+  answer = later("RESULT=FAIL&COUNT=0")
+  const ended = await pullLogbook("2026-11-20")
+  assert.equal(ended.content, `<EOH>\n${Array.from({ length: 250 }, (_, i) => qso(i + 1)).join("\n")}`)
+  assert.equal(ended.cursor, "2026-11-20")
 })
 
 test("pull failures report the QRZ reply even with a zero or missing count", async () => {
@@ -278,7 +317,6 @@ test("pull failures report the QRZ reply even with a zero or missing count", asy
     ["RESULT=FAIL&COUNT=0&REASON=Invalid+option", /page 1 .*FAIL, COUNT=0 \(Invalid option\)/],
     ["RESULT=FAIL&COUNT=0&REASON=50% quota exceeded", /page 1 .*FAIL, COUNT=0 \(50% quota exceeded\)/],
     ["RESULT=AUTH&REASON=Subscription+required", /page 1 .*AUTH \(Subscription required\)/],
-    ["RESULT=FAIL&COUNT=0", /page 1 .*FAIL, COUNT=0/],
     ["<html>Bad gateway</html>", /page 1 .*missing or invalid RESULT/],
     ["RESULT=OK&COUNT=4", /page 1 .*COUNT=4 and returned 0 ADIF records/],
   ] as const) {
@@ -336,11 +374,21 @@ test("an explicit no-match reply is empty and still uses the modification date",
   assert.equal(result.content, "<EOH>\n")
 })
 
-test("an empty success is distinct from an unexplained incremental failure", async () => {
+// QRZ's live answer to a selection that matches nothing is a bare FAIL with
+// COUNT=0. Read as a failure, every pull with nothing new since the last one
+// fails, and an empty logbook cannot be pulled at all. A rejection can look
+// the same, so the cursor stays put: moving it to today would make every
+// later pull skip what changed before.
+test("a bare FAIL with COUNT=0 is an empty selection that keeps the cursor, but one with a reason fails", async () => {
   answer = (params) => status(params) ?? "RESULT=OK&COUNT=0"
   assert.equal((await pullLogbook()).content, "<EOH>\n")
   answer = (params) => status(params) ?? "RESULT=FAIL&COUNT=0"
-  await assert.rejects(pullLogbook("2026-11-20"), /page 1 .*FAIL, COUNT=0/)
+  const result = await pullLogbook("2026-11-20")
+  assert.equal(result.content, "<EOH>\n")
+  assert.equal(result.cursor, "2026-11-20")
+  assert.equal((await pullLogbook()).cursor, undefined)
+  answer = (params) => status(params) ?? "RESULT=FAIL&COUNT=0&REASON=Invalid+option"
+  await assert.rejects(pullLogbook("2026-11-20"), /page 1 .*FAIL, COUNT=0 \(Invalid option\)/)
 })
 
 test("a pull from a logbook no key opens says why rather than bringing nothing", async () => {
