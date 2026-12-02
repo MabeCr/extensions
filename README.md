@@ -310,16 +310,14 @@ band map, a contest map and Logbook of the World uploads:
   the line and the panel share one search per keystroke.
 
 - **`ham2k-lotw`** pushes contacts to ARRL's
-  [Logbook of the World](https://lotw.arrl.org) from Exports, signed on the
-  device with the operator's TQSL certificates: up to three `.p12` files in
-  one account, one per callsign, each offered as a destination for its own
-  call (extension API 29: the `file` account field, `host.randomBytes`, a
-  binary `host.fetch` body with `redirect: "error"`). Written by Robert
-  Jackson, N1RWJ, as his LoTW upload preview, and ported here. It signs with
-  [Forge](https://github.com/digitalbazaar/forge) and compresses with
-  [fflate](https://github.com/101arrowz/fflate), whose licences ship in its
-  `assets/`; it refuses to run in the web build, where secure storage keeps
-  the key that unlocks a credential beside it.
+  [Logbook of the World](https://lotw.arrl.org) from Exports, signed with the
+  operator's TQSL certificates: up to three in one account, one per
+  callsign, each offered as a destination for its own call (extension API
+  32: the `certificate` account field, whose key the app keeps, and
+  `host.sign`; a binary `host.fetch` body with `redirect: "error"`). Written
+  by Robert Jackson, N1RWJ, as his LoTW upload preview, and ported here. It
+  compresses with [fflate](https://github.com/101arrowz/fflate), whose
+  licence ships in its `assets/`.
 
 - **`ham2k-n1mm-integration`** and **`ham2k-wsjtx-integration`** listen for
   N1MM Logger+ and WSJT-X on the local network and hand the contacts they
@@ -833,10 +831,9 @@ below.
 An extension that bundles a library needing esbuild settings beyond the
 preset keeps them in its own `build-options.mjs`, as a default export that
 `build.mjs` spreads into `buildExtension`. `bundles.test.ts` reads the same
-file, so it tests the bundle that is published. `integrations/ham2k-lotw`
-does, for Forge. Its runtime tests load that bundle too: they import its
-`build.mjs`, which builds and exports the `outDir` it wrote, and read the
-bundle from there.
+file, so it tests the bundle that is published. `integrations/ham2k-lotw`'s
+runtime tests load the bundle too: they import its `build.mjs`, which builds
+and exports the `outDir` it wrote, and read the bundle from there.
 
 ## Bundle sizes, and why they are what they are
 

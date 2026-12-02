@@ -9,13 +9,10 @@ import {
   LotwUploadTransportError,
 } from './upload.ts'
 
-export type LotwHostPorts = Pick<typeof sdkHost, 'randomBytes' | 'fetch'> &
-  Partial<Pick<typeof sdkHost, 'getVersionInfo'>>
+export type LotwHostPorts = Pick<typeof sdkHost, 'fetch' | 'sign'>
 
 export const maxLotwRequestBytes = 16 * 1024 * 1024
-const maxRandomBytes = 4096
 const endpoint = 'https://lotw.arrl.org/lotw/upload'
-const entropyFailure = 'Secure randomness is unavailable for LoTW signing.'
 const invalidRequest = 'Could not prepare the LoTW upload request, so nothing was sent.'
 
 function uploadFailureDetail(error: unknown): string {
@@ -47,27 +44,11 @@ function validateRequest(request: LotwUploadRequest): void {
   }
 }
 
-/** Prepare SDK adapters without storing keys or doing work on creation. */
-export function createLotwHostAdapters(host: LotwHostPorts = sdkHost): {
-  randomBytes(length: number): Promise<Uint8Array>
+/** Prepare SDK adapters without doing work on creation. */
+export function createLotwHostAdapters(host: Pick<LotwHostPorts, 'fetch'> = sdkHost): {
   transport: LotwUploadTransport
 } {
   return {
-    async randomBytes(length) {
-      if (!Number.isInteger(length) || length < 1 || length > maxRandomBytes) {
-        throw new Error(entropyFailure)
-      }
-      try {
-        const bytes = await host.randomBytes(length)
-        if (!(bytes instanceof Uint8Array) || bytes.byteLength !== length) {
-          throw new Error(entropyFailure)
-        }
-        return bytes
-      } catch {
-        // Never expose provider errors or fall back to a weaker source.
-        throw new Error(entropyFailure)
-      }
-    },
     async transport(request) {
       try {
         validateRequest(request)

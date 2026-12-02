@@ -6,23 +6,20 @@ import { mock, test } from 'node:test'
 import type { HookContext } from '@ham2k/extension-sdk'
 import {
   createLotwAccountHook,
+  LotwCertificateFileProblem,
   type LotwAccountPorts,
+  type LotwCertificateSlot,
   loadLotwAccount,
   loadLotwAccountFor,
-  maxLotwCertificateBytes,
-  readLotwAccountCredentials,
+  lotwCertificateSlots,
 } from './account.ts'
 import type { LotwSigningPort } from './signing.ts'
 
 const context: HookContext = { online: false }
-const privateBytes = Uint8Array.of(0, 0x8b, 0xff)
-const encodedCertificate = 'AIv/'
-const credentials = {
-  certificate: encodedCertificate,
-  'certificate:name': 'my-private-backup.p12',
-  certificatePassword: '  private password  ',
-}
-const invalid = 'Could not open the LoTW certificate. Check the file and its password.'
+// What the app stores for a certificate field is its own; these tests read
+// none of it, so any non-empty value stands in.
+const credentials = { certificate: 'stored', 'certificate:name': 'my-private-backup.p12' }
+const invalid = 'Could not read the LoTW certificate. Choose its .p12 file again.'
 
 function fixture() {
   const signing = {
@@ -39,10 +36,12 @@ function fixture() {
     gzip: mock.fn<LotwSigningPort['gzip']>(),
   } satisfies LotwSigningPort
   const ports = {
-    base64ToBytes: mock.fn((_text: string): Uint8Array => privateBytes),
     loadCertificate: mock.fn(
-      async (_p12: Uint8Array, _password: string, _ctx: HookContext): Promise<LotwSigningPort> =>
-        signing,
+      async (
+        _credentials: Record<string, string> | undefined,
+        _slot: LotwCertificateSlot,
+        _ctx: HookContext,
+      ): Promise<LotwSigningPort> => signing,
     ),
   } satisfies LotwAccountPorts
   return { signing, ports, hook: createLotwAccountHook(ports) }
@@ -54,48 +53,26 @@ async function resolved<T>(value: T | ((args: Record<string, never>, ctx: HookCo
     : value
 }
 
-test('defines a bounded account file and password in the host secure credential dialog', async () => {
+test('offers three certificate fields under the keys 0.1 saved its files at, and no password fields', async () => {
+  // The app opens a certificate field's file with its password and keeps the
+  // key, so a password field beside it would only store the password again.
   const { hook } = fixture()
   assert.deepEqual(await resolved(hook.fields), [
     {
       key: 'certificate',
-      label: 'LoTW certificate file (.p12)',
-      type: 'file',
+      label: 'LoTW certificate (.p12)',
+      type: 'certificate',
       accept: { extensions: ['p12'] },
-      maxBytes: 65_536,
     },
-    { key: 'certificatePassword', label: 'Certificate file password (if set)', type: 'secret' },
-    ...[2, 3].flatMap((n) => [
-      {
-        key: `certificate${n}`,
-        label: `Certificate ${n} (.p12)`,
-        type: 'file',
-        accept: { extensions: ['p12'] },
-        maxBytes: 65_536,
-      },
-      {
-        key: `certificate${n}Password`,
-        label: `Certificate ${n} password (if set)`,
-        type: 'secret',
-      },
-    ]),
+    ...[2, 3].map((n) => ({
+      key: `certificate${n}`,
+      label: `Certificate ${n} (.p12)`,
+      type: 'certificate',
+      accept: { extensions: ['p12'] },
+    })),
   ])
   assert.equal(hook.synchronizable, false)
   assert.ok(!('oauth2' in hook))
-})
-
-test('a platform that refuses signing offers no field to store a certificate in', async () => {
-  // Save stores what the fields hold without running Test: a field offered
-  // there would put the key where the refusal says it must not go.
-  const { ports } = fixture()
-  const hook = createLotwAccountHook({
-    ...ports,
-    checkPlatform: async () => {
-      throw new Error('Not here.')
-    },
-  })
-  assert.deepEqual(await resolved(hook.fields), [])
-  assert.equal(await resolved(hook.description), 'Not here.')
 })
 
 test('Account Test asks about every certificate at once', async () => {
@@ -119,11 +96,7 @@ test('Account Test asks about every certificate at once', async () => {
       return 'unrevoked'
     },
   })
-  const all = {
-    ...credentials,
-    certificate2: encodedCertificate,
-    certificate3: encodedCertificate,
-  }
+  const all = { ...credentials, certificate2: 'stored', certificate3: 'stored' }
   assert.equal(
     await hook.testCredentials(all, context),
     'Certificates for W1AW, K1ABC, N1RWJ are ready.',
@@ -131,7 +104,9 @@ test('Account Test asks about every certificate at once', async () => {
   assert.equal(most, 3)
 })
 
-test('tests entered credentials and derives identity from the validated certificate', async () => {
+test('Account Test reads the credentials it is handed, not the saved account, and uploads nothing', async () => {
+  // Test runs on what the dialog holds: a certificate picked but not saved
+  // yet is the one to check.
   const f = fixture()
   const currentContext: HookContext = {
     online: false,
@@ -142,134 +117,42 @@ test('tests entered credentials and derives identity from the validated certific
     'Certificate for W1AW is ready.',
   )
   assert.deepEqual(
-    f.ports.base64ToBytes.mock.calls.map((call) => call.arguments),
-    [[encodedCertificate]],
-  )
-  assert.deepEqual(
     f.ports.loadCertificate.mock.calls.map((call) => call.arguments),
-    [[privateBytes, '  private password  ', currentContext]],
+    [[credentials, lotwCertificateSlots[0], currentContext]],
   )
-  assert.equal(f.signing.signSha1.mock.callCount(), 0)
+  // One signature proves the key; it is never packed or sent.
+  assert.equal(f.signing.signSha1.mock.callCount(), 1)
   assert.equal(f.signing.gzip.mock.callCount(), 0)
-  assert.deepEqual(credentials, {
-    certificate: encodedCertificate,
-    'certificate:name': 'my-private-backup.p12',
-    certificatePassword: '  private password  ',
+})
+
+test('Account Test fails a certificate this device cannot sign with, in fixed words', async () => {
+  // Reading the certificate succeeds without its key; without the trial
+  // signature Test would call it ready and the first push would fail.
+  const f = fixture()
+  f.signing.signSha1.mock.mockImplementationOnce(async () => {
+    throw new Error('The account holds no certificate key for "certificate".')
+  })
+  await assert.rejects(f.hook.testCredentials(credentials, context), {
+    message: 'The LoTW certificate for W1AW could not sign on this device. Choose its .p12 file again.',
   })
 })
 
-test('connection loading reopens the current credential and returns the provider capability', async () => {
+test('a certificate that cannot be read says so in fixed words, never the reader’s', async () => {
   const f = fixture()
-  assert.equal(await loadLotwAccount(credentials, context, f.ports), f.signing)
-  assert.equal(
-    await loadLotwAccount({ certificate: encodedCertificate }, context, f.ports),
-    f.signing,
-  )
-  assert.deepEqual(f.ports.loadCertificate.mock.calls.at(-1)?.arguments, [
-    privateBytes,
-    '',
-    context,
-  ])
-  assert.equal(f.ports.loadCertificate.mock.callCount(), 2)
-})
-
-test('a filename is optional display data and never supplies a certificate identity or password', async () => {
-  const f = fixture()
-  assert.equal(
-    await f.hook.testCredentials(
-      { certificate: encodedCertificate, 'certificate:name': 'N1RWJ.p12' },
-      context,
-    ),
-    'Certificate for W1AW is ready.',
-  )
-  assert.equal(
-    await f.hook.testCredentials(
-      { certificate: encodedCertificate, password: 'unrelated' },
-      context,
-    ),
-    'Certificate for W1AW is ready.',
-  )
-  assert.deepEqual(f.ports.loadCertificate.mock.calls.at(-1)?.arguments, [
-    privateBytes,
-    '',
-    context,
-  ])
-})
-
-const invalidCredentials: (Record<string, string> | undefined)[] = [
-  undefined,
-  {},
-  { 'certificate:name': 'W1AW.p12' },
-  { certificate: '' },
-  { certificate: ' ' },
-  { certificate: 'AA' },
-  { certificate: 'AA===' },
-  { certificate: 'AA==\n' },
-  { certificate: 'AA=/' },
-  { certificate: 'AB==' },
-  { certificate: 'AAB=' },
-]
-
-for (const value of invalidCredentials) {
-  test(`rejects missing, empty or noncanonical certificate bytes before decoding: ${JSON.stringify(value)}`, () => {
-    const f = fixture()
-    assert.throws(() => readLotwAccountCredentials(value, f.ports.base64ToBytes), {
-      message: invalid,
-    })
-    assert.equal(f.ports.base64ToBytes.mock.callCount(), 0)
-    assert.equal(f.ports.loadCertificate.mock.callCount(), 0)
-  })
-}
-
-test('measures decoded length before allocating even at the maximum Base64 length', () => {
-  const f = fixture()
-  const sameEncodedLengthButTooManyBytes = 'AAAA'.repeat(Math.ceil(maxLotwCertificateBytes / 3))
-  const evenLarger = 'AAAA'.repeat(Math.ceil(maxLotwCertificateBytes / 3) + 1)
-  for (const certificate of [sameEncodedLengthButTooManyBytes, evenLarger]) {
-    assert.throws(() => readLotwAccountCredentials({ certificate }, f.ports.base64ToBytes), {
-      message: invalid,
-    })
-  }
-  assert.equal(f.ports.base64ToBytes.mock.callCount(), 0)
-})
-
-test('accepts exactly 64KiB, including the canonical padding at the size boundary', () => {
-  const f = fixture()
-  const bytes = new Uint8Array(maxLotwCertificateBytes)
-  const certificate = `${'AAAA'.repeat(Math.floor(maxLotwCertificateBytes / 3))}AA==`
-  f.ports.base64ToBytes.mock.mockImplementation(() => bytes)
-  assert.deepEqual(readLotwAccountCredentials({ certificate }, f.ports.base64ToBytes), {
-    p12: bytes,
-    password: '',
-  })
-  assert.deepEqual(
-    f.ports.base64ToBytes.mock.calls.map((call) => call.arguments),
-    [[certificate]],
-  )
-})
-
-for (const bytes of [new Uint8Array(0), new Uint8Array(2), new Uint8Array(4)]) {
-  test(`requires the decoder to return exactly the claimed number of bytes (${bytes.length})`, () => {
-    const f = fixture()
-    f.ports.base64ToBytes.mock.mockImplementation(() => bytes)
-    assert.throws(() => readLotwAccountCredentials(credentials, f.ports.base64ToBytes), {
-      message: invalid,
-    })
-    assert.equal(f.ports.loadCertificate.mock.callCount(), 0)
-  })
-}
-
-test('decoder and parser/password failures expose neither private credentials nor filenames', async () => {
-  const f = fixture()
-  const secret = 'private password my-private-backup.p12 AIv/ private key bytes'
-  f.ports.base64ToBytes.mock.mockImplementationOnce(() => {
-    throw new Error(secret)
-  })
-  await assert.rejects(f.hook.testCredentials(credentials, context), { message: invalid })
+  const secret = 'parser detail my-private-backup.p12 certificate2'
   f.ports.loadCertificate.mock.mockImplementationOnce(async () => {
     throw new Error(secret)
   })
   await assert.rejects(f.hook.testCredentials(credentials, context), { message: invalid })
+  for (const [kind, message] of [
+    ['notLotw', 'The LoTW certificate is not a TQSL callsign certificate. Choose the .p12 file you saved from TQSL.'],
+    ['chooseAgain', 'Choose the LoTW certificate file (.p12) again. The app now keeps its key, and the file chosen before does not sign.'],
+  ] as const) {
+    f.ports.loadCertificate.mock.mockImplementationOnce(async () => {
+      throw new LotwCertificateFileProblem(kind)
+    })
+    await assert.rejects(f.hook.testCredentials(credentials, context), { message })
+  }
 })
 
 test('removed or cleared account credentials cannot reopen a previously valid certificate', async () => {
@@ -281,9 +164,18 @@ test('removed or cleared account credentials cannot reopen a previously valid ce
     { certificate: '', 'certificate:name': 'W1AW.p12' },
   ]
   for (const cleared of clearedCredentials) {
-    await assert.rejects(loadLotwAccount(cleared, context, f.ports), { message: invalid })
+    f.ports.loadCertificate.mock.mockImplementationOnce(async () => {
+      throw new LotwCertificateFileProblem('chooseAgain')
+    })
+    await assert.rejects(loadLotwAccount(cleared, context, f.ports))
   }
-  assert.equal(f.ports.loadCertificate.mock.callCount(), 1)
+  // With nothing chosen anywhere, Test asks for a certificate rather than
+  // calling one unreadable or asking for it "again".
+  const calls = f.ports.loadCertificate.mock.callCount()
+  await assert.rejects(f.hook.testCredentials({}, context), {
+    message: 'Choose a LoTW certificate (.p12) in the LoTW account settings first.',
+  })
+  assert.equal(f.ports.loadCertificate.mock.callCount(), calls)
 })
 
 for (const callsign of [
@@ -301,51 +193,47 @@ for (const callsign of [
   })
 }
 
-/** A port whose certificate's callsign is named by the file's text. */
+/** A port whose certificate's callsign is its field's stored value. */
 function byCallsign(failing: string[] = []) {
   const f = fixture()
   const ports = {
     ...f.ports,
-    base64ToBytes: (text: string) => new TextEncoder().encode(atob(text)),
-    loadCertificate: mock.fn(async (p12: Uint8Array): Promise<LotwSigningPort> => {
-      const callsign = new TextDecoder().decode(p12)
-      if (failing.includes(callsign)) throw new Error(`parser detail for ${callsign}`)
-      return { ...f.signing, certificate: { ...f.signing.certificate, callsign } }
-    }),
+    loadCertificate: mock.fn(
+      async (
+        stored: Record<string, string> | undefined,
+        slot: LotwCertificateSlot,
+      ): Promise<LotwSigningPort> => {
+        const callsign = stored?.[slot.field] ?? ''
+        if (failing.includes(callsign)) throw new Error(`parser detail for ${callsign}`)
+        return { ...f.signing, certificate: { ...f.signing.certificate, callsign } }
+      },
+    ),
   } satisfies LotwAccountPorts
   return { ports, hook: createLotwAccountHook(ports) }
 }
 
-test('Account Test opens every certificate and names each callsign', async () => {
+test('Account Test reads every certificate and names each callsign', async () => {
   const { hook } = byCallsign()
   assert.equal(
-    await hook.testCredentials({ certificate: btoa('W1AW'), certificate3: btoa('N1RWJ') }, context),
+    await hook.testCredentials({ certificate: 'W1AW', certificate3: 'N1RWJ' }, context),
     'Certificates for W1AW, N1RWJ are ready.',
   )
-  await assert.rejects(
-    hook.testCredentials({ certificate: btoa('W1AW'), certificate2: btoa('W1AW') }, context),
-    { message: 'Two of the LoTW certificates are for W1AW. Keep only the latest one.' },
-  )
+  await assert.rejects(hook.testCredentials({ certificate: 'W1AW', certificate2: 'W1AW' }, context), {
+    message: 'Two of the LoTW certificates are for W1AW. Keep only the latest one.',
+  })
   // A certificate that fails names its slot and nothing it read.
   await assert.rejects(
-    byCallsign(['N1RWJ']).hook.testCredentials(
-      { certificate: btoa('W1AW'), certificate2: btoa('N1RWJ') },
-      context,
-    ),
-    { message: 'Could not open the second LoTW certificate. Check the file and its password.' },
+    byCallsign(['N1RWJ']).hook.testCredentials({ certificate: 'W1AW', certificate2: 'N1RWJ' }, context),
+    { message: 'Could not read the second LoTW certificate. Choose its .p12 file again.' },
   )
 })
 
-test('an upload opens the certificate for its callsign, past one that fails', async () => {
+test('an upload reads the certificate for its callsign, past one that fails', async () => {
   const { ports } = byCallsign(['K1ABC'])
-  const credentials = {
-    certificate: btoa('K1ABC'),
-    certificate2: btoa('W1AW'),
-    certificate3: btoa('N1RWJ'),
-  }
+  const credentials = { certificate: 'K1ABC', certificate2: 'W1AW', certificate3: 'N1RWJ' }
   const signing = await loadLotwAccountFor(credentials, context, ports, 'N1RWJ')
   assert.equal(signing.certificate.callsign, 'N1RWJ')
-  // It stops at the match: a third certificate is not opened for the second's call.
+  // It stops at the match: a third certificate is not read for the second's call.
   ports.loadCertificate.mock.resetCalls()
   await loadLotwAccountFor(credentials, context, ports, 'W1AW')
   assert.equal(ports.loadCertificate.mock.callCount(), 2)
@@ -353,7 +241,7 @@ test('an upload opens the certificate for its callsign, past one that fails', as
   await assert.rejects(loadLotwAccountFor(credentials, context, ports, 'KA1XYZ'), {
     message: invalid,
   })
-  await assert.rejects(loadLotwAccountFor({ certificate: btoa('W1AW') }, context, ports, 'N1RWJ'), {
+  await assert.rejects(loadLotwAccountFor({ certificate: 'W1AW' }, context, ports, 'N1RWJ'), {
     message: 'None of the LoTW certificates is for N1RWJ.',
   })
 })

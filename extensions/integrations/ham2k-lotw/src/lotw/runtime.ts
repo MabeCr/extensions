@@ -8,9 +8,9 @@ import {
   duplicateCertificates,
   filledLotwSlots,
   LotwAccountProblem,
-  readLotwAccountCredentials,
+  type LotwCertificateSlot,
 } from './account.ts'
-import { openLotwCertificate } from './certificate.ts'
+import { bytesToBase64, readLotwCertificate } from './certificate.ts'
 import { checkLotwCertificateStatus } from './certificate-status.ts'
 import { createLotwConnection } from './connection.ts'
 import type { LotwHostPorts } from './host.ts'
@@ -43,13 +43,34 @@ function requireStoredCertificate(ctx: HookContext): Record<string, string> {
   return credentials
 }
 
-// The web build keeps account credentials, and the key that unlocks them,
-// in the browser's own storage: a signing key does not go there. LoTW's
-// status lookup also sends no CORS headers, so a web Test could not check it.
-const webRefusal = 'LoTW uploads need the desktop or mobile app. On the web, upload with TQSL.'
+/** RSA 1024 to 4096 bits: what a TQSL key signs with. */
+const signatureBytes = { min: 128, max: 512 }
 
-async function onWeb(host: LotwHostPorts): Promise<boolean> {
-  return (await host.getVersionInfo?.())?.platform === 'web'
+/** Signs LoTW's canonical record text with the key the app holds for `slot`. */
+async function signSha1(
+  host: LotwHostPorts,
+  slot: LotwCertificateSlot,
+  certificate: LotwCertificate,
+  canonicalAscii: string,
+): Promise<string> {
+  if (!/^[\x20-\x7e]{1,1024}$/.test(canonicalAscii)) {
+    throw new Error('Invalid LoTW signing data')
+  }
+  let signature: Uint8Array
+  try {
+    signature = await host.sign(slot.field, strToU8(canonicalAscii), 'SHA-1')
+  } catch {
+    // The app's own words name the field key, not the certificate.
+    throw new LotwAccountProblem('unusable', certificate.callsign)
+  }
+  if (
+    !(signature instanceof Uint8Array) ||
+    signature.length < signatureBytes.min ||
+    signature.length > signatureBytes.max
+  ) {
+    throw new LotwAccountProblem('unusable', certificate.callsign)
+  }
+  return bytesToBase64(signature)
 }
 
 export function createLotwRuntimeConnection({
@@ -62,19 +83,16 @@ export function createLotwRuntimeConnection({
   const connection = createLotwConnection({
     host,
     realNowMillis,
-    async loadCertificate(p12, password, _ctx, randomBytes) {
-      const opened = openLotwCertificate(p12, password)
-      checkCertificateDates(opened.certificate, realNowMillis())
+    async loadCertificate(credentials, slot) {
+      const certificate = readLotwCertificate(credentials, slot)
+      checkCertificateDates(certificate, realNowMillis())
       return {
-        certificate: opened.certificate,
-        signSha1: (text) => opened.signSha1(text, randomBytes),
+        certificate,
+        signSha1: (text) => signSha1(host, slot, certificate, text),
         async gzip(text) {
           return gzipSync(strToU8(text), { mtime: 0 })
         },
       }
-    },
-    async checkPlatform() {
-      if (await onWeb(host)) throw new Error(webRefusal)
     },
     async checkCertificateStatus(serial, ctx) {
       if (!ctx.online) return 'offline'
@@ -83,13 +101,10 @@ export function createLotwRuntimeConnection({
   })
   return {
     account: connection.account,
-    async available() {
-      return !(await onWeb(host))
-    },
     stationCalls(ctx: HookContext) {
-      // Resolve the callsigns locally as Exports refreshes. Only Account Test
-      // requests certificate status from LoTW. A certificate that will not
-      // open, or is out of date, offers nothing and does not stop the
+      // Read the callsigns locally as Exports refreshes. Only Account Test
+      // requests certificate status from LoTW. A certificate that cannot be
+      // read, or is out of date, offers nothing and does not stop the
       // others; its failure goes back with them. Two for one callsign stop
       // them all: which one would sign is a guess, and the older may be
       // replaced.
@@ -98,15 +113,14 @@ export function createLotwRuntimeConnection({
       let failure: unknown
       for (const slot of filledLotwSlots(credentials)) {
         try {
-          const { p12, password } = readLotwAccountCredentials(credentials, undefined, slot)
-          let opened: ReturnType<typeof openLotwCertificate>
+          let certificate: LotwCertificate
           try {
-            opened = openLotwCertificate(p12, password)
+            certificate = readLotwCertificate(credentials, slot)
           } catch (error) {
             throw new Error(certificateOpenMessage(error, slot))
           }
-          checkCertificateDates(opened.certificate, realNowMillis())
-          calls.push(opened.certificate.callsign)
+          checkCertificateDates(certificate, realNowMillis())
+          calls.push(certificate.callsign)
         } catch (error) {
           failure ??= error
         }

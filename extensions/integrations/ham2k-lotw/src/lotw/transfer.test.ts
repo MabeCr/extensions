@@ -727,10 +727,3 @@ test('LoTW’s reason for refusing an upload reaches the operator', async () => 
       'LoTW refused the upload (“Duplicate file”). Check the certificate in the LoTW account settings and review the contacts before trying again.',
   })
 })
-
-test('no push is offered where uploads are unavailable', async () => {
-  const f = fixture()
-  const hook = createLotwTransferHook({ connect: f.connect, available: async () => false })
-  assert.deepEqual(await hook.suggestPushes({ scope: { kind: 'log' } }, context), [])
-  assert.equal(f.connect.mock.callCount(), 0)
-})

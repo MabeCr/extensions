@@ -1,116 +1,100 @@
 // Copyright © 2026 Robert Jackson
+// Copyright ©️ 2026 Sebastian Delmont <sd@ham2k.com>
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict'
 import { X509Certificate } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { describe, it, mock } from 'node:test'
-import forge from 'node-forge'
-import vector from '../fixtures/vector.json' with { type: 'json' }
-import { LotwCertificateFileProblem } from './account.ts'
-import { openLotwCertificate } from './certificate.ts'
+import { describe, it } from 'node:test'
+import stored from '../fixtures/certificate.json' with { type: 'json' }
+import { LotwCertificateFileProblem, lotwCertificateSlots } from './account.ts'
+import { bytesToBase64, readLotwCertificate } from './certificate.ts'
 
-const fixturePassword = 'ferry-fixture'
-const fixture = (format: string) =>
-  Uint8Array.from(readFileSync(new URL(`../fixtures/synthetic-${format}.p12`, import.meta.url)))
+const slot = lotwCertificateSlots[0]
+const read = (view: unknown) => readLotwCertificate({ certificate: JSON.stringify(view) }, slot)
+const problem = (kind: string) => (error: unknown) =>
+  error instanceof LotwCertificateFileProblem && error.kind === kind
+const text = (value: string) => Buffer.from(value, 'ascii').toString('base64')
 
-describe('TrustedQSL certificate backups', () => {
-  for (const format of ['legacy', 'current']) {
-    it(`matches the OpenSSL signature for a ${format} backup`, async () => {
-      const opened = openLotwCertificate(fixture(format), fixturePassword)
-      const randomBytes = mock.fn(async (size: number) =>
-        Uint8Array.from({ length: size }, (_, index) => index % 256),
-      )
-      const originalRandom = forge.random.getBytes
-      const certificate = new X509Certificate(
-        readFileSync(new URL('../fixtures/certificate.pem', import.meta.url)),
-      )
-      assert.partialDeepStrictEqual(opened.certificate, {
-        serial: BigInt(`0x${certificate.serialNumber}`).toString(),
-        callsign: 'W1AW',
-        dxcc: 291,
-        derBase64: certificate.raw.toString('base64'),
-      })
-      assert.equal(await opened.signSha1(vector.canonical, randomBytes), vector.signatureBase64)
-      assert.deepEqual(
-        randomBytes.mock.calls.map((call) => call.arguments),
-        [[1024]],
-      )
-      assert.equal(forge.random.getBytes, originalRandom)
+/** The fixture with the extension `oid` holding `value`, or dropped when undefined. */
+function withExtension(oid: string, value?: string) {
+  const extensions = stored.extensions.filter((entry) => entry.oid !== oid)
+  if (value !== undefined) extensions.push({ oid, critical: false, value })
+  return { ...stored, extensions }
+}
+
+describe('a TQSL certificate the app opened', () => {
+  it('reads the callsign, entity, QSO dates and the certificate the signed file carries', () => {
+    // certificate.json is what the app stores for the synthetic .p12; the
+    // PEM beside it is the same certificate, read independently.
+    const certificate = new X509Certificate(
+      readFileSync(new URL('../fixtures/certificate.pem', import.meta.url)),
+    )
+    assert.deepEqual(read(stored), {
+      derBase64: certificate.raw.toString('base64'),
+      serial: BigInt(`0x${certificate.serialNumber}`).toString(),
+      callsign: 'W1AW',
+      dxcc: 291,
+      validFromMillis: Date.parse(certificate.validFrom),
+      validToMillis: Date.parse(certificate.validTo),
+      qsoFrom: '2020-01-01',
+      qsoTo: '2030-12-31',
     })
-  }
-
-  it('cannot sign with missing or short host entropy', async () => {
-    const opened = openLotwCertificate(fixture('current'), fixturePassword)
-    await assert.rejects(
-      opened.signSha1(vector.canonical, async () => new Uint8Array(31)),
-      {
-        message: /Secure randomness is unavailable/,
-      },
-    )
-    await assert.rejects(
-      opened.signSha1(vector.canonical, async () => {
-        throw new Error('Host randomness refused')
-      }),
-      { message: /Host randomness refused/ },
-    )
   })
 
-  it('rejects the wrong password, excessive size, and data after the P12', () => {
-    const original = fixture('current')
-    assert.throws(() => openLotwCertificate(original, 'wrong password'))
-    assert.throws(() => openLotwCertificate(new Uint8Array(65_537), fixturePassword), {
-      message: /size limit/,
-    })
-    const padded = new Uint8Array(original.length + 1)
-    padded.set(original)
-    assert.throws(() => openLotwCertificate(padded, fixturePassword))
+  it('reads authorizations as TQSL writes them, raw text, as well as wrapped in DER', () => {
+    // The fixture wraps them; TQSL's own certificates carry the bare text.
+    const raw = { ...withExtension('1.3.6.1.4.1.12348.1.4', text('291')) }
+    raw.extensions = raw.extensions
+      .filter((entry) => entry.oid !== '1.3.6.1.4.1.12348.1.2')
+      .concat({ oid: '1.3.6.1.4.1.12348.1.2', critical: false, value: text('2021-06-01') })
+    assert.partialDeepStrictEqual(read(raw), { dxcc: 291, qsoFrom: '2021-06-01' })
   })
 
-  it('bounds the MAC work before entering the password derivation', () => {
-    const root = forge.asn1.fromDer(Buffer.from(fixture('current')).toString('binary'))
-    if (typeof root.value === 'string') throw new Error('Invalid test fixture')
-    const mac = root.value[2]
-    if (typeof mac.value === 'string') throw new Error('Invalid test fixture')
-    mac.value[2] = forge.asn1.create(
-      forge.asn1.Class.UNIVERSAL,
-      forge.asn1.Type.INTEGER,
-      false,
-      '\x01\x86\xa1', // 100,001 rounds
-    )
-    const input = Uint8Array.from(Buffer.from(forge.asn1.toDer(root).getBytes(), 'binary'))
-    assert.throws(() => openLotwCertificate(input, fixturePassword), {
-      message: /derivation exceeds the work limit/,
+  it('takes a certificate with no last QSO date as open-ended', () => {
+    const certificate = read(withExtension('1.3.6.1.4.1.12348.1.3'))
+    assert.equal(certificate.qsoTo, undefined)
+  })
+
+  it('refuses a certificate LoTW did not issue to a callsign', () => {
+    // An intermediate or a personal certificate opens in the app as well as
+    // a TQSL one; without these, it would offer an upload LoTW refuses.
+    const noCall = { ...stored, subject: stored.subject.filter((a) => !a.oid.startsWith('1.3.6.1.4.1.12348')) }
+    for (const view of [
+      noCall,
+      { ...stored, subject: [...stored.subject, { oid: '1.3.6.1.4.1.12348.1.1', value: 'K1ABC' }] },
+      { ...stored, subject: [{ oid: '1.3.6.1.4.1.12348.1.1', value: 'NOCALL' }] },
+      withExtension('1.3.6.1.4.1.12348.1.4'),
+      withExtension('1.3.6.1.4.1.12348.1.4', text('999')),
+      withExtension('1.3.6.1.4.1.12348.1.2'),
+      withExtension('1.3.6.1.4.1.12348.1.2', text('2021-02-30')),
+      withExtension('1.3.6.1.4.1.12348.1.3', text('2019-12-31')),
+      withExtension('1.3.6.1.4.1.12348.1.4', Buffer.of(0x0c, 0x05, 0x32).toString('base64')),
+      { ...stored, serial: '0' },
+      { ...stored, notBefore: stored.notAfter + 1 },
+    ]) {
+      assert.throws(() => read(view), problem('notLotw'), JSON.stringify(view).slice(0, 80))
+    }
+  })
+
+  it('asks for the file again where an account saved by 0.1 holds the .p12 itself', () => {
+    // Such an account holds the file, Base64, under the same keys; the app holds no key for it.
+    const p12 = { certificate: 'MIIKXgIBAzCCChQGCSqGSIb3DQEHAaCCCgUEggoBMIIJ/TCCBGc=' }
+    assert.throws(() => readLotwCertificate(p12, slot), problem('chooseAgain'))
+  })
+
+  it('asks for a certificate where none was chosen, not for one "again"', () => {
+    // "Again" would tell a new operator they chose a file that stopped working.
+    assert.throws(() => readLotwCertificate({}, slot), {
+      message: 'Choose a LoTW certificate (.p12) in the LoTW account settings first.',
     })
   })
 })
 
-// Each kind picks the operator's message: a wrong password, a file saved
-// without its key, and a file that is not a TQSL certificate need different fixes.
-describe('a certificate file that will not open', () => {
-  const problem = (kind: string) => (error: unknown) =>
-    error instanceof LotwCertificateFileProblem && error.kind === kind
-
-  it('names a wrong password', () => {
-    for (const format of ['legacy', 'current']) {
-      assert.throws(() => openLotwCertificate(fixture(format), 'wrong'), problem('password'))
+describe('bytesToBase64', () => {
+  it('matches Node for every padding', () => {
+    for (const length of [0, 1, 2, 3, 4, 5, 256]) {
+      const bytes = Uint8Array.from({ length }, (_, index) => (index * 37 + 11) % 256)
+      assert.equal(bytesToBase64(bytes), Buffer.from(bytes).toString('base64'))
     }
-  })
-
-  it('names a file with no private key', () => {
-    const cert = forge.pki.certificateFromPem(
-      readFileSync(new URL('../fixtures/certificate.pem', import.meta.url), 'utf8'),
-    )
-    const p12 = forge.asn1
-      .toDer(forge.pkcs12.toPkcs12Asn1(null, cert, fixturePassword, { algorithm: '3des' }))
-      .getBytes()
-    assert.throws(
-      () => openLotwCertificate(Uint8Array.from(p12, (c) => c.charCodeAt(0)), fixturePassword),
-      problem('noKey'),
-    )
-  })
-
-  it('names a file that is not a certificate at all', () => {
-    const text = new TextEncoder().encode('not a certificate file')
-    assert.throws(() => openLotwCertificate(text, ''), problem('notLotw'))
   })
 })

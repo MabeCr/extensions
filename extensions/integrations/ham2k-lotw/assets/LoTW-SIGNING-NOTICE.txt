@@ -1,5 +1,5 @@
-The PKCS#12 import and LoTW v2 encoding are adapted from LoFi QSO Ferry,
-with field order adapted from Wavelog. Both contributions are distributed
+The LoTW certificate attributes and v2 encoding are adapted from LoFi QSO
+Ferry, with field order adapted from Wavelog. Both contributions are distributed
 under MIT.
 
 LoFi QSO Ferry

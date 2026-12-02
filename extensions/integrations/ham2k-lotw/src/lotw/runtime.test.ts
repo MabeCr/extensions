@@ -2,11 +2,10 @@
 // Copyright ©️ 2026 Sebastian Delmont <sd@ham2k.com>
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict'
-import { verify, X509Certificate } from 'node:crypto'
+import { sign, verify, X509Certificate } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { isNativeError } from 'node:util/types'
 import { createContext, runInContext } from 'node:vm'
 import { gunzipSync } from 'node:zlib'
 import type {
@@ -18,11 +17,11 @@ import type {
   TransferHook,
 } from '@ham2k/extension-sdk'
 import manifest from '../../manifest.json' with { type: 'json' }
+import stored from '../fixtures/certificate.json' with { type: 'json' }
 import vector from '../fixtures/vector.json' with { type: 'json' }
 
 const fixtures = new URL('../fixtures/', import.meta.url)
 const now = Date.parse('2027-01-01T00:00:00Z')
-const password = 'ferry-fixture'
 
 const scope: PushScope = { kind: 'chasing', stationCall: 'W1AW' }
 const destination = { id: 'w1aw', label: 'W1AW', stationCall: 'W1AW' }
@@ -45,8 +44,7 @@ const request: PushRequest = {
 // Built by build.mjs itself, on load, and read from the directory it reports,
 // rather than from a build/ left by an earlier run: the gate runs this before
 // anything else builds, and a stale bundle would pass these tests for code that
-// has since changed. Forge signs inside the sandbox only through the settings
-// build.mjs applies, so the source alone cannot stand in for the bundle.
+// has since changed.
 const bundle = import(new URL('../../build.mjs', import.meta.url).href).then(({ outDir }) =>
   readFile(join(outDir, 'index.js'), 'utf8'),
 )
@@ -72,28 +70,35 @@ async function fieldsOf(account: AccountHook, ctx: HookContext) {
 type Scenario = {
   status?: string
   statusUnavailable?: boolean
-  randomUnavailable?: boolean
   expired?: boolean
-  platform?: string
-  // Extra account values, beside the first certificate and its password.
+  // The certificate fields whose key the app holds on this device.
+  keys?: string[]
+  // Extra account values, beside the first certificate.
   credentials?: Record<string, string>
 }
 
-async function activate(kind: 'current' | 'legacy', scenario: Scenario = {}) {
-  const [source, sharedModules, p12, certPem] = await Promise.all([
+// What the app stores for a certificate field, and what an account saved by
+// 0.1 holds under the same key instead: the .p12 itself.
+const certificateValue = JSON.stringify(stored)
+const p12Value = async () =>
+  (await readFile(new URL('synthetic-current.p12', fixtures))).toString('base64')
+
+async function activate(scenario: Scenario = {}) {
+  const [source, sharedModules, key, certPem] = await Promise.all([
     bundle,
     sandboxModules,
-    readFile(new URL(`synthetic-${kind}.p12`, fixtures)),
+    readFile(new URL('key.pem', fixtures)),
     readFile(new URL('certificate.pem', fixtures)),
   ])
   const certificate = new X509Certificate(certPem)
   const serial = BigInt(`0x${certificate.serialNumber}`).toString()
   const clock = scenario.expired ? Date.parse(certificate.validTo) + 1 : now
   const credentials: Record<string, string> = {
-    certificate: p12.toString('base64'),
-    certificatePassword: password,
+    certificate: certificateValue,
+    'certificate:name': 'W1AW.p12',
     ...scenario.credentials,
   }
+  const keys = scenario.keys ?? ['certificate', 'certificate2', 'certificate3']
   const ctx: HookContext = { online: true, account: { credentials } }
   const calls: { method: string; params: Record<string, unknown> }[] = []
   let definition: ExtensionDefinition | undefined
@@ -133,17 +138,16 @@ async function activate(kind: 'current' | 'legacy', scenario: Scenario = {}) {
       if (category === 'transfer') transfer = hook as TransferHook
     },
     async hostCall(method, params) {
-      // Answered apart from `calls`, which the tests read as what reached
-      // the network or the entropy source.
-      if (method === 'getVersionInfo') return { platform: scenario.platform ?? 'macos' }
       calls.push({ method, params })
-      if (method === 'randomBytes') {
-        if (scenario.randomUnavailable) throw new Error('No secure source')
-        const { length } = params
-        if (typeof length !== 'number' || length < 1 || length > 4096)
-          throw new Error('Invalid entropy request')
-        // These bytes deliberately make the offline fixture reproducible.
-        return Buffer.alloc(length, 7).toString('base64')
+      if (method === 'sign') {
+        // The app's own refusal, as it reaches an extension.
+        if (!keys.includes(params.field as string)) {
+          throw new Error(
+            `The account holds no certificate key for "${params.field}". Choose its certificate in the account settings.`,
+          )
+        }
+        assert.equal(params.hash, 'SHA-1')
+        return sign('sha1', Buffer.from(params.data as string, 'base64'), key).toString('base64')
       }
       if (
         method === 'fetchStrict' &&
@@ -171,9 +175,10 @@ async function activate(kind: 'current' | 'legacy', scenario: Scenario = {}) {
     throw new Error('The bundle did not activate LoTW account and push hooks')
   const push = transfer.push.bind(transfer)
   const posts = () => calls.filter(({ params }) => params.method === 'POST')
+  const signs = () => calls.filter(({ method }) => method === 'sign')
   const statusChecks = () =>
     calls.filter(({ params }) => params.url === `https://lotw.arrl.org/lotw/crl?serial=${serial}`)
-  return { account, transfer, push, ctx, credentials, calls, certificate, posts, statusChecks }
+  return { account, transfer, push, ctx, credentials, calls, certificate, posts, signs, statusChecks }
 }
 
 function unpackUpload(params: Record<string, unknown>): string {
@@ -196,71 +201,79 @@ function unpackUpload(params: Record<string, unknown>): string {
   return gunzipSync(body.subarray(header.length, -footer.length)).toString('ascii')
 }
 
-for (const kind of ['current', 'legacy'] as const) {
-  test(`the built extension imports a ${kind} certificate, signs, and records a binary upload receipt`, async () => {
-    const f = await activate(kind)
-    assert.equal(manifest.api, 29)
-    assert.ok(manifest.hooks.includes('account'))
-    assert.ok(manifest.domains.includes('lotw.arrl.org'))
-    const fields = await fieldsOf(f.account, f.ctx)
-    assert.ok(
-      fields.some(
-        (field) =>
-          field.type === 'file' &&
-          field.key === 'certificate' &&
-          field.label === 'LoTW certificate file (.p12)',
-      ),
-    )
-    assert.equal(f.account.synchronizable, false)
-    assert.equal(
-      await f.account.testCredentials(f.credentials, f.ctx),
-      'Certificate for W1AW is ready.',
-    )
-    assert.equal(f.statusChecks().length, 1)
-    assert.equal(f.posts().length, 0)
-    const beforeSuggestions = f.calls.length
-    assert.deepEqual(
-      local(
-        await f.transfer.suggestDestinations(
-          { service: 'lotw', scope, stationCalls: ['W1AW'] },
-          f.ctx,
-        ),
-      ),
-      [destination],
-    )
-    assert.equal(f.calls.length, beforeSuggestions)
-    assert.deepEqual(local(await f.push(request, f.ctx)), [{ uuid: 'chasing-contact' }])
-    assert.ok(f.calls.some(({ method }) => method === 'randomBytes'))
-    assert.equal(f.statusChecks().length, 1)
-    const posts = f.posts()
-    assert.equal(posts.length, 1)
-    assert.ok(!JSON.stringify(f.calls).includes(f.credentials.certificate))
-    assert.ok(!JSON.stringify(f.calls).includes(password))
-    const text = unpackUpload(posts[0].params)
-    assert.ok(!text.includes(f.credentials.certificate))
-    assert.ok(!text.includes(password))
-    const certBase64 = f.certificate.raw.toString('base64')
-    assert.ok(text.includes(`<CERTIFICATE:${certBase64.length}>${certBase64}\n`))
-    const signature = /<SIGN_LOTW_V2\.0:\d+:6>([A-Za-z0-9+/=]+)\n/.exec(text)?.[1]
-    assert.equal(signature, vector.signatureBase64)
-    assert.ok(text.includes(`<SIGNDATA:${vector.canonical.length}>${vector.canonical}\n`))
-    assert.equal(
-      verify(
-        'RSA-SHA1',
-        Buffer.from(vector.canonical, 'ascii'),
-        f.certificate.publicKey,
-        Buffer.from(signature ?? '', 'base64'),
-      ),
-      true,
-    )
-  })
-}
-
-test('the built extension stops before sending when the host cannot supply secure entropy', async () => {
-  const f = await activate('current', { randomUnavailable: true })
-  await assert.rejects(f.push(request, f.ctx))
-  assert.ok(f.calls.some(({ method }) => method === 'randomBytes'))
+test('the built extension reads the certificate the app holds, signs through the app, and records a binary upload receipt', async () => {
+  const f = await activate()
+  assert.equal(manifest.api, 32)
+  assert.ok(manifest.hooks.includes('account'))
+  assert.ok(manifest.domains.includes('lotw.arrl.org'))
+  const fields = await fieldsOf(f.account, f.ctx)
+  assert.ok(
+    fields.some(
+      (field) =>
+        field.type === 'certificate' &&
+        field.key === 'certificate' &&
+        field.label === 'LoTW certificate (.p12)',
+    ),
+  )
+  assert.equal(f.account.synchronizable, false)
+  assert.equal(
+    await f.account.testCredentials(f.credentials, f.ctx),
+    'Certificate for W1AW is ready.',
+  )
+  assert.equal(f.statusChecks().length, 1)
+  // Test's one trial signature, with the field that holds the certificate.
+  assert.deepEqual(f.signs().map(({ params }) => params.field), ['certificate'])
   assert.equal(f.posts().length, 0)
+  const beforeSuggestions = f.calls.length
+  assert.deepEqual(
+    local(
+      await f.transfer.suggestDestinations(
+        { service: 'lotw', scope, stationCalls: ['W1AW'] },
+        f.ctx,
+      ),
+    ),
+    [destination],
+  )
+  assert.equal(f.calls.length, beforeSuggestions)
+  assert.deepEqual(local(await f.push(request, f.ctx)), [{ uuid: 'chasing-contact' }])
+  // One signature a contact, by the field that holds W1AW's certificate,
+  // over exactly the canonical text the file carries.
+  assert.deepEqual(
+    f.signs().slice(1).map(({ params }) => [params.field, Buffer.from(params.data as string, 'base64').toString('ascii')]),
+    [['certificate', vector.canonical]],
+  )
+  assert.equal(f.statusChecks().length, 1)
+  const posts = f.posts()
+  assert.equal(posts.length, 1)
+  const text = unpackUpload(posts[0].params)
+  const certBase64 = f.certificate.raw.toString('base64')
+  assert.ok(text.includes(`<CERTIFICATE:${certBase64.length}>${certBase64}\n`))
+  const signature = /<SIGN_LOTW_V2\.0:\d+:6>([A-Za-z0-9+/=]+)\n/.exec(text)?.[1]
+  assert.equal(signature, vector.signatureBase64)
+  assert.ok(text.includes(`<SIGNDATA:${vector.canonical.length}>${vector.canonical}\n`))
+  assert.equal(
+    verify(
+      'RSA-SHA1',
+      Buffer.from(vector.canonical, 'ascii'),
+      f.certificate.publicKey,
+      Buffer.from(signature ?? '', 'base64'),
+    ),
+    true,
+  )
+})
+
+test('a certificate whose key is not on this device fails Test, and stops the push before sending', async () => {
+  // A certificate chosen on another device, or a key the app lost: the
+  // app's refusal names the field key, which means nothing to the operator.
+  const f = await activate({ keys: [] })
+  await assert.rejects(f.push(request, f.ctx), {
+    message: 'The LoTW certificate for W1AW could not sign on this device. Choose its .p12 file again.',
+  })
+  assert.equal(f.signs().length, 1)
+  assert.equal(f.posts().length, 0)
+  await assert.rejects(f.account.testCredentials(f.credentials, f.ctx), {
+    message: 'The LoTW certificate for W1AW could not sign on this device. Choose its .p12 file again.',
+  })
 })
 
 // Each says why, so the operator knows whether to retry, reconnect or wait.
@@ -269,10 +282,10 @@ for (const [reason, scenario, why] of [
   ['a connection failure', { statusUnavailable: true }, 'LoTW did not answer'],
 ] as const) {
   test(`Account Test reports ${reason} without blocking a later upload`, async () => {
-    const f = await activate('current', scenario)
+    const f = await activate(scenario)
     assert.equal(
       await f.account.testCredentials(f.credentials, f.ctx),
-      `Certificate file for W1AW opened. LoTW certificate status could not be checked: ${why}.`,
+      `Certificate for W1AW read. LoTW certificate status could not be checked: ${why}.`,
     )
     assert.equal(f.posts().length, 0)
     assert.equal(f.statusChecks().length, 1)
@@ -282,13 +295,14 @@ for (const [reason, scenario, why] of [
   })
 }
 
-test('Account Test can open the file while offline', async () => {
-  const f = await activate('current')
+test('Account Test can read the certificate and prove its key while offline', async () => {
+  // The key is on this device, so only the status lookup needs the network.
+  const f = await activate()
   assert.equal(
     await f.account.testCredentials(f.credentials, { ...f.ctx, online: false }),
-    'Certificate file for W1AW opened. LoTW certificate status could not be checked: this device is offline.',
+    'Certificate for W1AW read. LoTW certificate status could not be checked: this device is offline.',
   )
-  assert.equal(f.calls.length, 0)
+  assert.deepEqual(f.calls.map(({ method }) => method), ['sign'])
 })
 
 for (const [status, message] of [
@@ -296,7 +310,7 @@ for (const [status, message] of [
   ['Superceded', /LoTW reports the certificate for W1AW was replaced\./],
 ] as const) {
   test(`Account Test reports that LoTW returned ${status}`, async () => {
-    const f = await activate('current', { status })
+    const f = await activate({ status })
     await assert.rejects(f.account.testCredentials(f.credentials, f.ctx), { message })
     assert.equal(f.statusChecks().length, 1)
     assert.equal(f.posts().length, 0)
@@ -304,14 +318,14 @@ for (const [status, message] of [
 }
 
 test('a valid saved certificate can upload without running Account Test', async () => {
-  const f = await activate('current', { statusUnavailable: true })
+  const f = await activate({ statusUnavailable: true })
   assert.deepEqual(local(await f.push(request, f.ctx)), [{ uuid: 'chasing-contact' }])
   assert.equal(f.statusChecks().length, 0)
   assert.equal(f.posts().length, 1)
 })
 
 test('an expired certificate stops a push before any network request', async () => {
-  const f = await activate('current', { expired: true })
+  const f = await activate({ expired: true })
   // Named and dated: with three certificates, "a certificate expired" leaves
   // the operator guessing which one to renew.
   await assert.rejects(f.push(request, f.ctx), {
@@ -321,56 +335,26 @@ test('an expired certificate stops a push before any network request', async () 
   assert.equal(f.calls.length, 0)
 })
 
-test('a wrong certificate password produces no upload or leaked password', async () => {
-  const f = await activate('legacy')
-  const certificatePassword = 'private wrong password 😀'
-  const withoutPassword = (error: unknown) => {
-    assert.ok(isNativeError(error))
-    assert.ok(!error.message.includes(certificatePassword))
-    return true
-  }
+test('an account saved by 0.1 asks for each file again and uploads nothing', async () => {
+  // Such an account holds the .p12 and its password under these keys; the
+  // app holds no key for that file, so nothing could be signed and sent.
+  const p12 = await p12Value()
+  const f = await activate({ credentials: { certificate: p12, certificatePassword: 'ferry-fixture' } })
+  const message =
+    'Choose the LoTW certificate file (.p12) again. The app now keeps its key, and the file chosen before does not sign.'
+  await assert.rejects(f.account.testCredentials(f.credentials, f.ctx), { message })
   await assert.rejects(
-    f.account.testCredentials({ ...f.credentials, certificatePassword }, f.ctx),
-    withoutPassword,
+    f.transfer.suggestDestinations({ service: 'lotw', scope, stationCalls: ['W1AW'] }, f.ctx),
+    { message },
   )
-  await assert.rejects(
-    f.account.testCredentials({ ...f.credentials, certificatePassword }, f.ctx),
-    {
-      message:
-        'The password does not open the LoTW certificate. Enter the one you set when you saved it from TQSL.',
-    },
-  )
-  await assert.rejects(
-    f.push(request, {
-      ...f.ctx,
-      account: { credentials: { ...f.credentials, certificatePassword } },
-    }),
-    withoutPassword,
-  )
-  assert.equal(f.calls.length, 0)
-})
-
-test('the web build offers no push and refuses Account Test before opening a certificate', async () => {
-  // The web keeps credentials and the key that unlocks them in browser
-  // storage; a signing key must not be put to use there.
-  const f = await activate('current', { platform: 'web' })
-  assert.ok(f.transfer.suggestPushes)
-  assert.deepEqual(local(await f.transfer.suggestPushes({ scope }, f.ctx)), [])
-  // Save runs no Test: with no field to choose a file in, it stores none.
-  assert.deepEqual(await fieldsOf(f.account, f.ctx), [])
-  await assert.rejects(f.account.testCredentials(f.credentials, f.ctx), {
-    message: /need the desktop or mobile app/,
-  })
+  await assert.rejects(f.push(request, f.ctx), { message })
   assert.equal(f.calls.length, 0)
 })
 
 test('two certificates for one callsign fail Account Test and offer no upload', async () => {
   // Save runs no Test, so Exports must refuse too: an upload would sign with
   // whichever comes first, which may be the one LoTW replaced.
-  const legacy = await readFile(new URL('synthetic-legacy.p12', fixtures))
-  const f = await activate('current', {
-    credentials: { certificate2: legacy.toString('base64'), certificate2Password: password },
-  })
+  const f = await activate({ credentials: { certificate2: certificateValue } })
   const message = 'Two of the LoTW certificates are for W1AW. Keep only the latest one.'
   await assert.rejects(f.account.testCredentials(f.credentials, f.ctx), { message })
   await assert.rejects(
@@ -379,19 +363,15 @@ test('two certificates for one callsign fail Account Test and offer no upload', 
   )
 })
 
-test('a certificate that will not open does not stop another callsign uploading', async () => {
-  const legacy = await readFile(new URL('synthetic-legacy.p12', fixtures))
+test('a certificate that cannot be read does not stop another callsign uploading', async () => {
+  const p12 = await p12Value()
   const cases: Record<string, string>[] = [
-    { certificate2: legacy.toString('base64'), certificate2Password: 'wrong' },
+    { certificate2: p12 },
     // The broken one first: the search must go on past it.
-    {
-      certificatePassword: 'wrong',
-      certificate2: legacy.toString('base64'),
-      certificate2Password: password,
-    },
+    { certificate: p12, certificate2: certificateValue },
   ]
   for (const credentials of cases) {
-    const f = await activate('current', { credentials })
+    const f = await activate({ credentials })
     assert.deepEqual(
       local(
         await f.transfer.suggestDestinations(
@@ -405,18 +385,19 @@ test('a certificate that will not open does not stop another callsign uploading'
     assert.equal(f.posts().length, 1)
     // Account Test still names the one that failed, so the operator fixes it.
     await assert.rejects(f.account.testCredentials(f.credentials, f.ctx), {
-      message: /^The password does not open the (second )?LoTW certificate\./,
+      message: /^Choose the (second )?LoTW certificate file \(\.p12\) again\./,
     })
   }
 })
 
-test('a certificate that will not open says why where its callsign would be offered', async () => {
+test('a certificate that cannot be read says why where its callsign would be offered', async () => {
   // Without the reason, the LoTW row for a broken certificate's callsign
   // simply is not there, and nothing says what to fix.
-  const notACertificate = Buffer.from('not a certificate file').toString('base64')
-  const f = await activate('current', {
-    credentials: { certificate2: notACertificate, certificate2Password: '' },
-  })
+  const personal = {
+    ...stored,
+    subject: stored.subject.filter(({ oid }) => !oid.startsWith('1.3.6.1.4.1.12348')),
+  }
+  const f = await activate({ credentials: { certificate2: JSON.stringify(personal) } })
   const suggest = (stationCalls: string[]) =>
     f.transfer.suggestDestinations(
       { service: 'lotw', scope: { kind: 'log' }, stationCalls },
@@ -424,9 +405,9 @@ test('a certificate that will not open says why where its callsign would be offe
     )
   await assert.rejects(suggest(['K1ABC']), {
     message:
-      'The second LoTW certificate file is not a TQSL callsign certificate. Choose the .p12 file you saved from TQSL.',
+      'The second LoTW certificate is not a TQSL callsign certificate. Choose the .p12 file you saved from TQSL.',
   })
-  // A callsign whose certificate opens still gets its row.
+  // A callsign whose certificate reads still gets its row.
   assert.deepEqual(local(await suggest(['K1ABC', 'W1AW'])), [destination])
   assert.deepEqual(local(await suggest([])), [])
 })

@@ -12,6 +12,7 @@ import {
   type PushSuggestionsRequest,
   type TransferHook,
 } from '@ham2k/extension-sdk'
+import { LotwAccountProblem } from './account.ts'
 import { readTransferAdif } from './adif.ts'
 import { lotwScopeSelection } from './scopes.ts'
 import {
@@ -41,8 +42,6 @@ export interface LotwTransferPorts {
   // The callsigns whose certificates open, and the first failure among the
   // others, if any.
   stationCalls?(ctx: HookContext): { calls: string[]; failure?: unknown }
-  // False where uploads must not be offered at all.
-  available?(): Promise<boolean>
   elapsedNowMillis?(): number
 }
 
@@ -214,7 +213,6 @@ export function createLotwTransferHook(ports: LotwTransferPorts) {
     services: [{ key: service, label: 'Logbook of the World' }],
     async suggestPushes({ scope }: PushSuggestionsRequest, _ctx: HookContext) {
       if (lotwScopeSelection(scope) === null) return []
-      if (ports.available && !(await ports.available())) return []
       return [
         {
           key: service,
@@ -295,7 +293,9 @@ export function createLotwTransferHook(ports: LotwTransferPorts) {
               ),
             )
           }
-        } catch {
+        } catch (error) {
+          // A key the app no longer holds is the operator's to fix, in words of its own.
+          if (error instanceof LotwAccountProblem) throw error
           throw new Error(
             `Could not sign the contacts with the LoTW certificate for ${stationCall}. Test the LoTW account in its settings.`,
           )

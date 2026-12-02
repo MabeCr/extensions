@@ -45,8 +45,8 @@ export interface LotwCertificate {
 
 export interface LotwSigningPort {
   certificate: LotwCertificate
-  // This capability signs with the key matching certificate. The private key
-  // stays with the provider. SHA-1 is required by the LoTW signature format.
+  // This capability signs with the key matching certificate, which the app
+  // holds. SHA-1 is required by the LoTW signature format.
   signSha1(canonicalAscii: string): Promise<string>
   gzip(ascii: string): Promise<Uint8Array>
 }

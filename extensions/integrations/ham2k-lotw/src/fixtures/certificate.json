@@ -1,0 +1,59 @@
+{
+  "der": "MIIDmjCCAoKgAwIBAgIUdUdlw7t5FzaMQWTj/mfR3g9DUl0wDQYJKoZIhvcNAQELBQAwJDEiMCAGA1UEAwwZRmVycnkgc3ludGhldGljIHJvb3Qgb25seTAeFw0yNjEwMjIyMzIyMzRaFw0zMDEwMjEyMzIyMzVaMDwxJTAjBgNVBAMMHEZlcnJ5IHN5bnRoZXRpYyBmaXh0dXJlIG9ubHkxEzARBgkrBgEEAeA8AQEMBFcxQVcwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDMqCQVin1d84NABP9lIvPdJ0HWJbr9Qr+WAiP3r0MABnHcY4rp/x0zojBunRqoMQSq6w5uRZh/mvDcfFi7pqD4q26KiGULgF5yeqFsG0lV3BRfdMltC2+R9pHf98nnlUKxNQxxGB4XevucYQ9oI0s9RTBWgU0kNKVIi9k+YZKUPUkB4EJdD4Y2UmNoHxKgtxnUbt+jNdwV59moG8Bv+rqO3BU22OYYYGbdaPyQIp8pCWngQ++fkuIddsYaclYGT3SBZDNFLC1yRdyLj64VKBqUEfLw4/AuRDP3QpboUVOSt7Ag+HwikF8kJk9Nn3XQwBvRBSaD3bRzWXY16H+G0h2HAgMBAAGjgaswgagwDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwGQYJKwYBBAHgPAECBAwMCjIwMjAtMDEtMDEwGQYJKwYBBAHgPAEDBAwMCjIwMzAtMTItMzEwEgYJKwYBBAHgPAEEBAUMAzI5MTAdBgNVHQ4EFgQURlIe7gOo7uq3BiIZWlHHFQwCeRAwHwYDVR0jBBgwFoAU9mk1Z1Evli0raBDVKtxkxzezDucwDQYJKoZIhvcNAQELBQADggEBAIe+MOOyN1I3bn5isxGviI7Pp1+jN5bbSL69q5h3i9QntiHuPkouf02QdZhUDrqDf/s7qAh6YjpYCDXc4i5yqKp7OA1LX1L+ox6Horat76E4peuXT4OHIIv/XVtI8Yx/sf2Ttfz9vto8MANthO/tPjxno5Xj0XIbWYB6o+rnzwCsnksR33wwLzwde+fmCW0hPqNI0mqvc7+pMB8kd5Y+Wb8YsI3mHv31b4wjwRrWAx+3shT1ymm6SIreQ1ulotqPCjaK5PgOOEY80AMPVXj0hQ/OoG4Yyo1HvJN5DLHQ1+LdbwuUKR8D2kDJCmodrGNHGNd+79pJKhEA2zvGqekXIw8=",
+  "serial": "669544138040619929895049154202032357428458377821",
+  "notBefore": 1792711354000,
+  "notAfter": 1918855355000,
+  "subject": [
+    {
+      "oid": "2.5.4.3",
+      "value": "Ferry synthetic fixture only"
+    },
+    {
+      "oid": "1.3.6.1.4.1.12348.1.1",
+      "value": "W1AW"
+    }
+  ],
+  "issuer": [
+    {
+      "oid": "2.5.4.3",
+      "value": "Ferry synthetic root only"
+    }
+  ],
+  "extensions": [
+    {
+      "oid": "2.5.29.19",
+      "critical": true,
+      "value": "MAA="
+    },
+    {
+      "oid": "2.5.29.15",
+      "critical": true,
+      "value": "AwIHgA=="
+    },
+    {
+      "oid": "1.3.6.1.4.1.12348.1.2",
+      "critical": false,
+      "value": "DAoyMDIwLTAxLTAx"
+    },
+    {
+      "oid": "1.3.6.1.4.1.12348.1.3",
+      "critical": false,
+      "value": "DAoyMDMwLTEyLTMx"
+    },
+    {
+      "oid": "1.3.6.1.4.1.12348.1.4",
+      "critical": false,
+      "value": "DAMyOTE="
+    },
+    {
+      "oid": "2.5.29.14",
+      "critical": false,
+      "value": "BBRGUh7uA6ju6rcGIhlaUccVDAJ5EA=="
+    },
+    {
+      "oid": "2.5.29.35",
+      "critical": false,
+      "value": "MBaAFPZpNWdRL5YtK2gQ1SrcZMc3sw7n"
+    }
+  ]
+}

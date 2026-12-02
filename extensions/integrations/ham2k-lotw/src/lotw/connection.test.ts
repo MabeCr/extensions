@@ -1,17 +1,18 @@
 // Copyright © 2026 Robert Jackson
+// Copyright ©️ 2026 Sebastian Delmont <sd@ham2k.com>
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import { gzipSync } from 'node:zlib'
 import type { FetchOptions, HookContext, PushRecord, PushScope } from '@ham2k/extension-sdk'
 import vector from '../fixtures/vector.json' with { type: 'json' }
+import { type LotwCertificateSlot, lotwCertificateSlots } from './account.ts'
 import { createLotwConnection } from './connection.ts'
 import type { LotwSigningPort } from './signing.ts'
 import { createLotwTransferHook } from './transfer.ts'
 
 const now = Date.parse('2027-01-01T00:00:00Z')
-const password = 'synthetic-certificate-password'
-const credentials = { certificate: 'AQID', certificatePassword: password }
+const credentials = { certificate: 'stored by the app' }
 const context: HookContext = { online: true, account: { credentials } }
 
 function record(): PushRecord {
@@ -55,7 +56,7 @@ function fixture() {
     gzip: mock.fn(async (ascii: string): Promise<Uint8Array> => gzipSync(ascii)),
   } satisfies LotwSigningPort
   const host = {
-    randomBytes: mock.fn(async (length: number) => new Uint8Array(length).fill(7)),
+    sign: mock.fn(async (_field: string, _data: Uint8Array, _hash: 'SHA-1' | 'SHA-256') => new Uint8Array(256)),
     fetch: mock.fn(async (_url: string, _options?: FetchOptions) => ({
       status: 200,
       body: '<!-- .UPL. accepted -->',
@@ -63,16 +64,10 @@ function fixture() {
   }
   const loadCertificate = mock.fn(
     async (
-      _p12: Uint8Array,
-      _password: string,
+      _credentials: Record<string, string> | undefined,
+      _slot: LotwCertificateSlot,
       _ctx: HookContext,
-      randomBytes: (length: number) => Promise<Uint8Array>,
-    ) => {
-      // Synthetic provider: exercise the supplied source rather than use
-      // ambient entropy. This fixture does not parse a real certificate.
-      await randomBytes(32)
-      return signing
-    },
+    ) => signing,
   )
   const connection = createLotwConnection({
     host,
@@ -82,39 +77,33 @@ function fixture() {
   return { connection, host, loadCertificate, signing }
 }
 
-test('account Test validates the entered file rather than a previously saved account', async () => {
+test('account Test reads the certificate being tested rather than the saved account', async () => {
   const f = fixture()
   const result = await f.connection.account.testCredentials(credentials, {
     ...context,
-    account: { credentials: { certificate: 'BwgJ', certificatePassword: 'old-password' } },
+    account: { credentials: { certificate: 'saved before' } },
   })
   assert.match(result, /W1AW/)
   assert.deepEqual(f.loadCertificate.mock.calls[0]?.arguments.slice(0, 2), [
-    new Uint8Array([1, 2, 3]),
-    password,
+    credentials,
+    lotwCertificateSlots[0],
   ])
-  assert.ok(f.host.randomBytes.mock.calls.some((call) => call.arguments[0] === 32))
   assert.equal(f.host.fetch.mock.callCount(), 0)
 })
 
-test('connect reloads secure account credentials without retaining the previous file or password', async () => {
+test('connect reads the account as it stands, keeping nothing from an earlier connect', async () => {
   const f = fixture()
   await f.connection.connect(context)
-  await f.connection.connect({
-    ...context,
-    account: { credentials: { certificate: 'BwgJ', certificatePassword: 'replacement-password' } },
-  })
+  const replaced = { certificate: 'chosen again' }
+  await f.connection.connect({ ...context, account: { credentials: replaced } })
   assert.deepEqual(
-    f.loadCertificate.mock.calls.map((call) => call.arguments.slice(0, 2)),
-    [
-      [new Uint8Array([1, 2, 3]), password],
-      [new Uint8Array([7, 8, 9]), 'replacement-password'],
-    ],
+    f.loadCertificate.mock.calls.map((call) => call.arguments[0]),
+    [credentials, replaced],
   )
   assert.equal(f.host.fetch.mock.callCount(), 0)
 })
 
-test('composes secure account, entropy, signing and binary transport for a chasing push', async () => {
+test('composes the account, signing and binary transport for a chasing push', async () => {
   const f = fixture()
   const hook = createLotwTransferHook(f.connection)
   const scope: PushScope = { kind: 'chasing', stationCall: 'W1AW' }
@@ -143,26 +132,12 @@ test('composes secure account, entropy, signing and binary transport for a chasi
   const body = options?.body
   if (!(body instanceof Uint8Array)) throw new Error('Expected a binary upload body')
   assert.ok(f.signing.signSha1.mock.calls.some((call) => call.arguments[0] === vector.canonical))
-  assert.ok(!Buffer.from(body).toString('ascii').includes(password))
-})
-
-test('an unavailable secure source stops connection before any upload', async () => {
-  const f = fixture()
-  f.host.randomBytes.mock.mockImplementation(async () => {
-    throw new Error(`provider included ${password}`)
-  })
-  await assert.rejects(f.connection.connect(context), (error: unknown) => {
-    assert.ok(error instanceof Error)
-    assert.ok(!error.message.includes(password))
-    return true
-  })
-  assert.equal(f.host.fetch.mock.callCount(), 0)
 })
 
 test('a lost upload reply stops without retrying or exposing provider errors', async () => {
   const f = fixture()
   f.host.fetch.mock.mockImplementation(async () => {
-    throw new Error(`provider included ${password}`)
+    throw new Error('provider detail')
   })
   const hook = createLotwTransferHook(f.connection)
   await assert.rejects(

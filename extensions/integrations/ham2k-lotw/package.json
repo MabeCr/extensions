@@ -1,6 +1,6 @@
 {
   "name": "@ham2k/ext-lotw",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "Ham2K Logger extension: uploads to ARRL's Logbook of the World",
   "author": "Robert Jackson (N1RWJ)",
@@ -14,13 +14,11 @@
     "pack": "npm run build && h2kext-pack build --force-name"
   },
   "dependencies": {
-    "fflate": "0.8.3",
-    "node-forge": "1.4.3"
+    "fflate": "0.8.3"
   },
   "devDependencies": {
-    "@ham2k/extension-sdk": "^1.31.0",
+    "@ham2k/extension-sdk": "^1.32.0",
     "@ham2k/extension-tools": "^1.12.0",
-    "@types/node-forge": "1.3.14",
     "esbuild": "^0.25.5"
   },
   "engines": {

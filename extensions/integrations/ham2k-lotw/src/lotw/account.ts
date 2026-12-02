@@ -1,69 +1,56 @@
 // Copyright © 2026 Robert Jackson
 // Copyright ©️ 2026 Sebastian Delmont <sd@ham2k.com>
 // SPDX-License-Identifier: MIT
-import {
-  type AccountHook,
-  base64ToBytes as decodeBase64,
-  type HookContext,
-} from '@ham2k/extension-sdk'
+import type { AccountHook, HookContext } from '@ham2k/extension-sdk'
 import type { LotwCertificateStatus } from './certificate-status.ts'
 import type { LotwSigningPort } from './signing.ts'
 
-export const maxLotwCertificateBytes = 64 * 1024
-
 /**
  * The certificates one account holds: an operator with several callsigns has
- * one TQSL certificate for each.
+ * one TQSL certificate for each. Each is a `certificate` field, so the app
+ * opens the .p12 and keeps its key. An account saved by 0.1 holds the .p12
+ * itself under the same keys, which reads as a certificate to choose again.
  */
 export const lotwCertificateSlots = [
-  { file: 'certificate', password: 'certificatePassword', ordinal: '' },
-  { file: 'certificate2', password: 'certificate2Password', ordinal: 'second ' },
-  { file: 'certificate3', password: 'certificate3Password', ordinal: 'third ' },
+  { field: 'certificate', ordinal: '' },
+  { field: 'certificate2', ordinal: 'second ' },
+  { field: 'certificate3', ordinal: 'third ' },
 ] as const
 
 export type LotwCertificateSlot = (typeof lotwCertificateSlots)[number]
 
-/** The slots the operator chose a file for, in order. */
+/** The slots the operator chose a certificate for, in order. */
 export function filledLotwSlots(
   credentials: Record<string, string> | undefined,
 ): LotwCertificateSlot[] {
-  return lotwCertificateSlots.filter((slot) => !!credentials?.[slot.file])
+  return lotwCertificateSlots.filter((slot) => !!credentials?.[slot.field])
 }
 
 export interface LotwAccountPorts {
-  base64ToBytes?: typeof decodeBase64
-  // Parse/decrypt the P12 and validate the certificate and its matching key.
-  // Only the provider owns that key; callers receive its signing capability.
-  loadCertificate(p12: Uint8Array, password: string, ctx: HookContext): Promise<LotwSigningPort>
+  // Read the certificate the app opened for `slot` and check it is a TQSL
+  // callsign certificate. Its signer signs through the app, which holds the key.
+  loadCertificate(
+    credentials: Record<string, string> | undefined,
+    slot: LotwCertificateSlot,
+    ctx: HookContext,
+  ): Promise<LotwSigningPort>
   checkCertificateStatus?(serial: string, ctx: HookContext): Promise<LotwCertificateStatus>
-  // Throws, with the operator's message, where signing must not run.
-  checkPlatform?(): Promise<void>
-}
-
-export interface LotwAccountCredentials {
-  p12: Uint8Array
-  password: string
 }
 
 const invalidFor = (slot: LotwCertificateSlot) =>
-  `Could not open the ${slot.ordinal}LoTW certificate. Check the file and its password.`
-const invalid = invalidFor(lotwCertificateSlots[0])
-const maxEncodedLength = 4 * Math.ceil(maxLotwCertificateBytes / 3)
-const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  `Could not read the ${slot.ordinal}LoTW certificate. Choose its .p12 file again.`
 
 const fileProblems = {
-  password: (ordinal: string) =>
-    `The password does not open the ${ordinal}LoTW certificate. Enter the one you set when you saved it from TQSL.`,
-  noKey: (ordinal: string) =>
-    `The ${ordinal}LoTW certificate file holds no private key, so it cannot sign. Save the callsign certificate from TQSL again and choose that file.`,
   notLotw: (ordinal: string) =>
-    `The ${ordinal}LoTW certificate file is not a TQSL callsign certificate. Choose the .p12 file you saved from TQSL.`,
+    `The ${ordinal}LoTW certificate is not a TQSL callsign certificate. Choose the .p12 file you saved from TQSL.`,
+  // The .p12 an account saved by 0.1 holds, which the app has no key for.
+  chooseAgain: (ordinal: string) =>
+    `Choose the ${ordinal}LoTW certificate file (.p12) again. The app now keeps its key, and the file chosen before does not sign.`,
 }
 
 /**
- * A certificate file that will not open for a reason the operator can act
- * on. Its kind selects a fixed message: the parser's own words can carry
- * private material, so they never reach the operator.
+ * A certificate that cannot be used for a reason the operator can act on.
+ * Its kind selects a fixed message, never the reader's or the app's own words.
  */
 export class LotwCertificateFileProblem extends Error {
   readonly kind: keyof typeof fileProblems
@@ -73,7 +60,7 @@ export class LotwCertificateFileProblem extends Error {
   }
 }
 
-/** The operator's message for a certificate in `slot` that failed to open. */
+/** The operator's message for a certificate in `slot` that cannot be used. */
 export function certificateOpenMessage(error: unknown, slot: LotwCertificateSlot): string {
   return error instanceof LotwCertificateFileProblem
     ? fileProblems[error.kind](slot.ordinal)
@@ -82,7 +69,7 @@ export function certificateOpenMessage(error: unknown, slot: LotwCertificateSlot
 
 const certificateName = (call?: string) => (call ? `the certificate for ${call}` : 'this certificate')
 const accountProblems = {
-  missing: () => 'Choose a LoTW certificate file (.p12) in the LoTW account settings first.',
+  missing: () => 'Choose a LoTW certificate (.p12) in the LoTW account settings first.',
   validity: () =>
     'The LoTW certificate is outside its validity dates. Check your clock and certificate.',
   expired: (call?: string, date?: string) =>
@@ -93,6 +80,8 @@ const accountProblems = {
     `LoTW reports ${certificateName(call)} was revoked. Choose a current .p12 file.`,
   superseded: (call?: string) =>
     `LoTW reports ${certificateName(call)} was replaced. Choose the latest .p12 file.`,
+  unusable: (call?: string) =>
+    `The LoTW certificate for ${call} could not sign on this device. Choose its .p12 file again.`,
 }
 
 /** Two slots for one callsign: which certificate signs would be a guess. */
@@ -103,51 +92,6 @@ export const duplicateCertificates = (call: string) =>
 export class LotwAccountProblem extends Error {
   constructor(problem: keyof typeof accountProblems, call?: string, date?: string) {
     super(accountProblems[problem](call, date))
-  }
-}
-
-function decodedLength(encoded: string): number {
-  if (
-    encoded.length === 0 ||
-    encoded.length > maxEncodedLength ||
-    encoded.length % 4 !== 0 ||
-    !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)
-  ) {
-    throw new Error(invalid)
-  }
-  const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0
-  const length = (encoded.length / 4) * 3 - padding
-  // Check unused bits as well as shape: there is one canonical encoding for
-  // these bytes. The actual decoder remains the SDK's, never a local codec.
-  const trailing = alphabet.indexOf(encoded[encoded.length - padding - 1])
-  if (
-    length < 1 ||
-    length > maxLotwCertificateBytes ||
-    (padding === 2 && (trailing & 15) !== 0) ||
-    (padding === 1 && (trailing & 3) !== 0)
-  ) {
-    throw new Error(invalid)
-  }
-  return length
-}
-
-/** Read only the host's secure account credentials, never settings or filenames. */
-export function readLotwAccountCredentials(
-  credentials: Record<string, string> | undefined,
-  base64ToBytes = decodeBase64,
-  slot: LotwCertificateSlot = lotwCertificateSlots[0],
-): LotwAccountCredentials {
-  try {
-    const encoded = credentials?.[slot.file]
-    const password = credentials?.[slot.password] ?? ''
-    if (typeof encoded !== 'string' || typeof password !== 'string') throw new Error(invalid)
-    const expectedLength = decodedLength(encoded)
-    const p12 = base64ToBytes(encoded)
-    if (!(p12 instanceof Uint8Array) || p12.length !== expectedLength) throw new Error(invalid)
-    return { p12, password }
-  } catch {
-    // Decoder errors may contain the credential value. Never surface them.
-    throw new Error(invalidFor(slot))
   }
 }
 
@@ -171,7 +115,7 @@ function certificateIdentity(
   return call
 }
 
-/** Open a fresh signing capability from the current secure account value. */
+/** Open a fresh signing capability from the current account value. */
 export async function loadLotwAccount(
   credentials: Record<string, string> | undefined,
   ctx: HookContext,
@@ -179,12 +123,11 @@ export async function loadLotwAccount(
   slot: LotwCertificateSlot = lotwCertificateSlots[0],
 ): Promise<LotwSigningPort> {
   try {
-    const { p12, password } = readLotwAccountCredentials(credentials, ports.base64ToBytes, slot)
-    const signing = await ports.loadCertificate(p12, password, ctx)
+    const signing = await ports.loadCertificate(credentials, slot, ctx)
     certificateIdentity(signing, slot)
     return signing
   } catch (error) {
-    // Parser/password/key errors can include private material or filenames.
+    // The reader's and the app's errors name fields and parser internals.
     if (error instanceof LotwAccountProblem) throw error
     throw new Error(certificateOpenMessage(error, slot))
   }
@@ -217,23 +160,12 @@ export async function loadLotwAccountFor(
   throw new Error(`None of the LoTW certificates is for ${stationCall}.`)
 }
 
-const certificateFields = lotwCertificateSlots.flatMap((slot, index) => [
-  {
-    key: slot.file,
-    label: index === 0 ? 'LoTW certificate file (.p12)' : `Certificate ${index + 1} (.p12)`,
-    type: 'file' as const,
-    accept: { extensions: ['p12'] },
-    maxBytes: maxLotwCertificateBytes,
-  },
-  {
-    key: slot.password,
-    label:
-      index === 0
-        ? 'Certificate file password (if set)'
-        : `Certificate ${index + 1} password (if set)`,
-    type: 'secret' as const,
-  },
-])
+const certificateFields = lotwCertificateSlots.map((slot, index) => ({
+  key: slot.field,
+  label: index === 0 ? 'LoTW certificate (.p12)' : `Certificate ${index + 1} (.p12)`,
+  type: 'certificate' as const,
+  accept: { extensions: ['p12'] },
+}))
 
 // In order of precedence: offline explains every other lookup too.
 const uncheckedReasons = {
@@ -242,39 +174,35 @@ const uncheckedReasons = {
   unreadable: 'LoTW’s answer was not a certificate status',
 }
 
-/** Why this platform cannot hold a certificate, or undefined where it can. */
-async function platformRefusal(ports: LotwAccountPorts): Promise<string | undefined> {
-  try {
-    await ports.checkPlatform?.()
-    return undefined
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error)
-  }
-}
+// Signed only to prove the key is here: it is not a contact record, and the
+// signature goes nowhere.
+const testSigningText = 'Ham2K LoTW account test'
 
 export function createLotwAccountHook(ports: LotwAccountPorts): AccountHook {
   return {
     label: 'Logbook of the World',
-    description: async () =>
-      (await platformRefusal(ports)) ??
+    description:
       'Choose the certificate files (.p12) you saved from TQSL, one for each callsign you upload as.',
+    // The keys stay on the device that opened the files.
     synchronizable: false,
-    // Save stores whatever the fields hold without a Test, so a platform
-    // that must not hold a signing key is offered no field to put one in.
-    fields: async () => ((await platformRefusal(ports)) === undefined ? certificateFields : []),
+    fields: certificateFields,
     async testCredentials(credentials, ctx) {
-      await ports.checkPlatform?.()
       const slots = filledLotwSlots(credentials)
-      if (slots.length === 0) {
-        // The first slot's own message: no file chosen reads as one that will not open.
-        await loadLotwAccount(credentials, ctx, ports)
-      }
+      if (slots.length === 0) throw new LotwAccountProblem('missing')
       const opened: { call: string; serial: string }[] = []
       for (const slot of slots) {
         const signing = await loadLotwAccount(credentials, ctx, ports, slot)
         const call = certificateIdentity(signing, slot)
         if (opened.some((certificate) => certificate.call === call)) {
           throw new Error(duplicateCertificates(call))
+        }
+        // The certificate reads the same on a device that holds no key for
+        // it; only a signature shows this one can upload with it.
+        try {
+          await signing.signSha1(testSigningText)
+        } catch (error) {
+          if (error instanceof LotwAccountProblem) throw error
+          throw new LotwAccountProblem('unusable', call)
         }
         opened.push({ call, serial: signing.certificate.serial })
       }
@@ -295,7 +223,7 @@ export function createLotwAccountHook(ports: LotwAccountPorts): AccountHook {
         (status) => statuses.includes(status),
       )
       if (unchecked) {
-        return `Certificate file${calls.length > 1 ? 's' : ''} for ${list} opened. LoTW certificate status could not be checked: ${uncheckedReasons[unchecked]}.`
+        return `Certificate${calls.length > 1 ? 's' : ''} for ${list} read. LoTW certificate status could not be checked: ${uncheckedReasons[unchecked]}.`
       }
       return calls.length > 1
         ? `Certificates for ${list} are ready.`
