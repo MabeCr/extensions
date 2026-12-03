@@ -1,0 +1,61 @@
+{
+  "key": "ham2k-arrl-160",
+  "name": "ARRL 160-Meter Contest",
+  "shortName": "ARRL 160",
+  "version": "0.1.0",
+  "description": "Work W/VE stations on 160m CW: report and ARRL/RAC section from W/VE, report only from DX; first full weekend of December",
+  "category": "contest",
+  "icon": "antenna",
+  "accentColor": "#00539F",
+  "api": 18,
+  "keywords": [
+    "contest",
+    "arrl",
+    "160",
+    "160m",
+    "160 meter",
+    "top band",
+    "section",
+    "cabrillo"
+  ],
+  "relevance": {
+    "dates": [
+      "2026-12-04",
+      "2027-12-03",
+      "2028-12-01"
+    ],
+    "interests": [
+      "cw"
+    ]
+  },
+  "hooks": [
+    "activity",
+    "adifFields",
+    "dataFile",
+    "export",
+    "lookup",
+    "ref:arrl-160",
+    "scoring"
+  ],
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "@ham2k/lib-qson-cabrillo": "^1.2.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  },
+  "translations": {
+    "es": {
+      "name": "Concurso ARRL 160 Metros",
+      "description": "Trabaja estaciones W/VE en 160 m CW: reporte y sección ARRL/RAC desde W/VE, solo reporte desde DX; primer fin de semana completo de diciembre",
+      "keywords": [
+        "concurso",
+        "sección"
+      ]
+    }
+  }
+}

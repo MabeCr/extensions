@@ -23,21 +23,21 @@ webhooks, and HamAlert's alerts.
 
 ## What is here
 
-118 extensions, grouped by the manifest's own `category`:
+120 extensions, grouped by the manifest's own `category`:
 
 | directory | manifest `category` | n | of which |
 |---|---|--:|---|
 | `extensions/activities/` | `activity` | 21 | 18 ported built-ins, 3 new programs |
-| `extensions/contests/` | `contest` | 72 | 14 ported built-ins, 4 new contests, 49 QSO party events, 5 park events |
+| `extensions/contests/` | `contest` | 74 | 14 ported built-ins, 6 new contests, 49 QSO party events, 5 park events |
 | `extensions/awards/` | `award` | 2 | 2 new award checklists |
 | `extensions/lookups/` | `lookup` | 8 | 5 ported built-ins, 2 offline callsign sets, Partial Calls |
 | `extensions/spots/` | `spots` | 7 | 1 ported built-in, 6 new spotting sources |
 | `extensions/dashboard/` | `dashboard` | 7 | 1 ported built-in, 3 new panels, 3 SVG reference panels |
 | `extensions/integrations/` | `integration` | 2 | 1 new integration, Logbook of the World uploads |
-| **total** | | **118** | **39 ported, 76 new, 3 SVG reference panels** |
+| **total** | | **120** | **39 ported, 78 new, 3 SVG reference panels** |
 
-The 39 are the app's own extensions, ported one for one. The 76 are new:
-three activity programs, four contests and events the app has never shipped
+The 39 are the app's own extensions, ported one for one. The 78 are new:
+three activity programs, six contests and events the app has never shipped
 separately, five state-park
 events, six spotting sources, two award programs, Worked All States and
 DXCC checklists, two offline callsign sets, Partial Calls, a rate chart, a
@@ -118,6 +118,28 @@ band map, a contest map and Logbook of the World uploads:
   same way as HOTA's. Each weekend's dates are computed (`src/schedule.ts`), so
   only the manifest's `relevance.dates` need moving each year, and a test
   checks them against the schedule.
+
+- **`ham2k-arrl-160`** — the [ARRL 160-Meter Contest](https://www.arrl.org/160-meter),
+  which the app has never had, written for the catalog from the ARRL's
+  [rules](https://www.arrl.org/160-meter) (v1.2b). Its ref type, `arrl-160`, is
+  new and permanent in the same way as HOTA's. W/VE stations, which here
+  include Alaska, Hawaii and every US possession, send their section and DX
+  stations only a report; the sections multiply, and for a W/VE entrant DXCC
+  entities do too. The section is suggested from N1MM's call history
+  (`n1mm-history:ARRL160`) as Sweepstakes' is, from Sweepstakes' own section
+  tables, duplicated. A DX station's empty exchange is written `DX`
+  in the Cabrillo log, as N1MM writes it: the ARRL publishes no template.
+
+- **`ham2k-arrl-10`** — the [ARRL 10-Meter Contest](https://www.arrl.org/10-meter),
+  likewise new, from the ARRL's [rules](https://www.arrl.org/10-meter) (v2.0)
+  and multiplier lists (contests.arrl.org/contestmultipliers.php). Its ref
+  type, `arrl-10`, is new and permanent. What a station sends follows its
+  call — a state or province from the US (Alaska and Hawaii included), Canada
+  and Mexico, a serial from DX, an ITU region from a `/MM` — and so does the
+  field the operator copies it into; our own serial counts itself. Stations
+  and multipliers count once per mode, and only 36 of the 48 hours score, as
+  Sweepstakes counts its 24. Locations are suggested from N1MM's call history
+  (`n1mm-history:ARRL10M`).
 
 - **`ki2d-ssb-sprint`** — the [North American SSB Sprint](https://ssbsprint.com),
   four hours on 20, 40 and 80m, written for the catalog from the sponsor's
@@ -436,15 +458,16 @@ yet is taken on `unstable` and `bleeding` only, until a Next build ships it.
     in the order each first did, then `@OWNER` when the operation's `ownerCall`
     (extension API 21) names a station owner who is not one of them.
     `clubField` is the setup form's Club, seeded from the operator's profile,
-    and `cabrilloClub` the CLUB line it writes. Used by the fifteen contests
+    and `cabrilloClub` the CLUB line it writes. Used by the seventeen contests
     that write a Cabrillo log and by `lib-qso-party`.
   - `@ham2k/lib-contest-summary` — how a contest summary breaks its score down.
     `bandBreakdown` writes the band lines, each with its QSOs, points and
     multipliers (a whole-contest multiplier counted on the band where it was
     first worked), longest wavelength first; `counted` makes a count agree
     with its number in the operator's language; `sectionsChecklist` is the
-    ARRL/RAC section grid Sweepstakes and both Field Days show. Used by every
-    contest with a scorer and by `lib-qso-party`.
+    ARRL/RAC section grid Sweepstakes, the ARRL 160 and both Field Days show.
+    Used by every contest with a scorer but the ARRL 10, which has one band,
+    and by `lib-qso-party`.
   - `@ham2k/lib-contest-exchange` — a contest's received exchange at save
     time. `stampedExchange` is what `processQsoBeforeSave` returns for every
     contest that guesses an exchange (CQ WW, IARU HF, ARRL VHF, CWT, NAQP,
