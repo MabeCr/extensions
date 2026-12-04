@@ -2,12 +2,12 @@
   "key": "ham2k-arrl-160",
   "name": "ARRL 160-Meter Contest",
   "shortName": "ARRL 160",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Work W/VE stations on 160m CW: report and ARRL/RAC section from W/VE, report only from DX; first full weekend of December",
   "category": "contest",
   "icon": "antenna",
   "accentColor": "#00539F",
-  "api": 18,
+  "api": 21,
   "keywords": [
     "contest",
     "arrl",
@@ -33,6 +33,7 @@
     "adifFields",
     "dataFile",
     "export",
+    "keyerSets",
     "lookup",
     "ref:arrl-160",
     "scoring"

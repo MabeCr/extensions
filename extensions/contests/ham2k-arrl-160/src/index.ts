@@ -40,6 +40,7 @@ import { ALL_SECTIONS } from "./sections.ts"
 import { isMobileAtSeaOrAir, isWVE, normalizeRegion, normalizeSection, preferredSections, stateForSection } from "./exchange.ts"
 import { HISTORY_STEM, historyLookup, loadHistory, parseHistory, removeHistory, suggestedSection } from "./history.ts"
 import { ENTRY_CLASSES, cabrilloCategories, contestRules } from "./entry.ts"
+import { keyerSets } from "./keyer.ts"
 
 import manifest from "../manifest.json" with { type: "json" }
 
@@ -517,5 +518,6 @@ defineExtension({
     registerHook('adifFields', { hook: AdifFieldsHook, key: manifest.key })
     registerHook('export', { hook: ExportHook, key: manifest.key })
     registerHook('scoring', { hook: scoringHook(), key: manifest.key })
+    registerHook('keyerSets', { hook: keyerSets, key: manifest.key })
   },
 })
