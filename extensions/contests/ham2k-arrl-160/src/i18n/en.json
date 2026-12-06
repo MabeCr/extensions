@@ -28,5 +28,14 @@
   "historyFileName": "Super Check History: ARRL 160",
   "historyFileDescription": "The section each station sent in earlier ARRL 160-Meter Contests, from Super Check History's call history file (supercheckhistory.com), suggested as you log. Log what you copy.",
   "regionLabel": "ITU Region",
-  "regionLabelShort": "Rgn"
+  "regionLabelShort": "Rgn",
+  "keyerSetExchange": "Set exchange",
+  "keyerTuNext": "TU / next",
+  "keyerTu": "TU",
+  "keyerMyCall": "My call",
+  "keyerTheirCall": "Their call",
+  "keyerAnswer": "Answer",
+  "keyerRepeatExchange": "Repeat exch",
+  "keyerSection": "Section?",
+  "keyerAgain": "Again?"
 }

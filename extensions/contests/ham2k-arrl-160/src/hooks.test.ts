@@ -21,6 +21,9 @@ test("the activity search offers the contest, dated and labelled as the operatio
   }
   const [suggestion] = (await contest.runHook("activity", "suggest", { searchTerm: "" })) as Suggestion[]
   assert.equal(suggestion.name.split(" • ")[1], "2026-12-04")
+  // Saved as offered: a contest added here and never set up still knows which
+  // side we are on, for the keyer as for the scorer.
+  assert.equal((suggestion as unknown as { stationType: string }).stationType, 'wve')
   const decorated = (await contest.runHook("ref:arrl-160", "decorateRef", { ref: { type: "arrl-160", section: 'CT' } })) as Suggestion
   assert.equal(suggestion.label, decorated.label)
   assert.equal(suggestion.shortLabel, decorated.shortLabel)

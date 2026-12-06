@@ -20,9 +20,10 @@ function renderSet(opStyle: OperationStyle, {
   refs = [{ type: "arrl-160", stationType: "wve", section: " ct " }],
   stationCall = "n0dev, N1DEV",
   qso = { their: { call: "DL1ABC" } },
-}: { refs?: Data[]; stationCall?: string; qso?: Data } = {}) {
+  next,
+}: { refs?: Data[]; stationCall?: string; qso?: Data; next?: Data } = {}) {
   const operation = fixtureOperation({ stationCall, refs })
-  const args = { operation, qso }
+  const args = { operation, qso, next }
   return {
     messages: messages.map((template, index) =>
       renderTemplate(template, templateContext({ ...args, keyer: { messages, opStyle, current: index + 1 } })),
@@ -56,6 +57,30 @@ test("a DX entrant sends only the report, including after switching from W/VE", 
   assert.equal(run.messages[1], "5NN")
   assert.equal(run.messages[5], "W1AW 5NN")
   assert.equal(run.labels[1], "5NN")
+})
+
+test("our section goes out as the log writes it, and a setup with no station type is W/VE once it has one", () => {
+  assert.equal(renderSet("run", { refs: [{ type: "arrl-160", stationType: "wve", section: "e ny" }] }).messages[1], "5NN ENY")
+  assert.equal(renderSet("run", { refs: [{ type: "arrl-160", section: "CT" }] }).messages[1], "5NN CT")
+})
+
+test("running, the thanks hands over to a stacked caller or asks a partial back", () => {
+  assert.equal(renderSet("run", { next: { their: { call: "KI2D" } } }).messages[2], "TU KI2D 5NN CT")
+  assert.equal(renderSet("run", { next: { callField: { call: "KI2", fullCall: "", partial: "KI2" } } }).messages[2], "TU KI2?")
+  assert.equal(renderSet("run", { next: { callField: { call: "", fullCall: "", partial: "" } } }).messages[2], "TU N0DEV TEST")
+  assert.equal(renderSet("normal", { next: { their: { call: "KI2D" } } }).messages[2], "TU")
+})
+
+test("the labels are in the operator's language", async () => {
+  const [spanish] = (await contest.runHook("keyerSets", "getSets", {}, { ctx: { locale: "es" } })) as KeyerSet[]
+  const context = (opStyle: OperationStyle) =>
+    templateContext({ operation: fixtureOperation({ refs: [] }), qso: {}, keyer: { messages: (spanish as { messages: string[] }).messages, opStyle } })
+  const labels = spanish.labels ?? []
+  assert.equal(renderTemplate(labels[1], context("run")), "Configurar intercambio")
+  assert.equal(renderTemplate(labels[2], context("run")), "TU / siguiente")
+  assert.equal(renderTemplate(labels[5], context("normal")), "Repetir interc.")
+  assert.equal(labels[6], "¿Sección?")
+  assert.deepEqual((spanish as { messages: string[] }).messages, messages, "the messages are what is keyed, never translated")
 })
 
 test("the exchange waits for the ARRL 160 setup and a W/VE section", () => {

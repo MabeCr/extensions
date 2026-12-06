@@ -1,6 +1,6 @@
 {
   "name": "@ham2k/ext-arrl-160",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Ham2K Logger extension: ARRL 160-Meter Contest",
   "author": "Sebastian Delmont <sd@ham2k.com>",

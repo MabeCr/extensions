@@ -28,5 +28,14 @@
   "historyFileName": "Super Check History: ARRL 160",
   "historyFileDescription": "La sección que cada estación envió en Concursos ARRL 160 Metros anteriores, del archivo de historial de Super Check History (supercheckhistory.com), sugerida al registrar. Registra lo que copies.",
   "regionLabel": "Región UIT",
-  "regionLabelShort": "Rgn"
+  "regionLabelShort": "Rgn",
+  "keyerSetExchange": "Configurar intercambio",
+  "keyerTuNext": "TU / siguiente",
+  "keyerTu": "TU",
+  "keyerMyCall": "Mi indicativo",
+  "keyerTheirCall": "Su indicativo",
+  "keyerAnswer": "Responder",
+  "keyerRepeatExchange": "Repetir interc.",
+  "keyerSection": "¿Sección?",
+  "keyerAgain": "¿Repetir?"
 }

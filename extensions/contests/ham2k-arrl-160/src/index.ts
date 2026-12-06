@@ -148,6 +148,9 @@ const ActivityHook = {
       label: contestTitle(),
       shortLabel: contestTitle(),
       relevance: relevanceFor(now),
+      // What setup would seed, so a contest added from the search and never
+      // set up keys the same exchange it scores and exports.
+      stationType: weAreWve(operation ?? {}) ? 'wve' : 'dx',
     }]
   },
 
