@@ -42,8 +42,9 @@ import { suggestOperationTitleForSota } from "./titleSuggestion.ts"
 import { tFor } from "./i18n.ts"
 import { spotModeFor } from "./spotMode.ts"
 import { spotsFromSOTAApi, type SOTAApiSpot } from "./spotMapping.ts"
-import { oauthErrorCode } from "./oauthErrors.ts"
+import { accessTokenExpired, oauthErrorCode } from "./oauthErrors.ts"
 import { sotaGridFields } from "./grid.ts"
+import { createSotaTransferHook } from "./upload/transfer.ts"
 
 import { looksLikeReference } from "@ham2k/extension-sdk"
 
@@ -57,6 +58,8 @@ const ACTIVATION_TYPE = 'sotaActivation'
 /// api-db2 is SOTA's current database API; the api2 host it replaced is on
 /// its way out. Spot payloads differ between the two — see `SOTAApiSpot`.
 const SOTA_API = 'https://api-db2.sota.org.uk/api'
+/// The database's own endpoints, uploads among them, sit beside `/api`.
+const SOTA_DB = 'https://api-db2.sota.org.uk'
 const SOTA_SUMMITS_API = `${SOTA_API}/summits`
 
 // See POTA's identical note on why this loads at module scope: resolves
@@ -662,20 +665,37 @@ async function refreshTokens(ctx: HookContext, { persistSession = true } = {}): 
   return null
 }
 
-/// `host.fetch` with the SOTA bearer/id_token headers, retrying once through
-/// a token refresh when the API rejects the current access token. Returns
-/// null when there's no logged-in account at all.
+/// The tokens the last refresh bought, for the access token they replaced:
+/// `ctx.account` is read when a hook call starts, so the calls after a
+/// refresh in the same hook call still carry the token it replaced.
+let renewal: { replaced: string; tokens: SOTATokens } | undefined
+
+/// `host.fetch` with the SOTA bearer/id_token headers. An access token past
+/// its expiry is refreshed BEFORE the call: on web, SOTA's refusal of one
+/// carries no CORS header, so the browser reports a failed fetch and the
+/// refusal below is never seen. Retries once through a refresh when the API
+/// refuses the current access token. Returns null when there's no logged-in
+/// account at all.
 async function authorizedFetch(
   url: string,
   options: FetchOptions,
   ctx: HookContext,
-  { persistSession = true } = {},
+  { persistSession = true, idempotent = true } = {},
 ): Promise<FetchResponse | null> {
   let tokens = currentTokens(ctx)
-  if (!tokens.accessToken) {
+  if (renewal && tokens.accessToken === renewal.replaced) tokens = { ...tokens, ...renewal.tokens }
+  const refresh = async (): Promise<SOTATokens | null> => {
     const refreshed = await refreshTokens(ctx, { persistSession })
-    if (!refreshed) return null
-    tokens = { ...tokens, ...refreshed }
+    if (refreshed && persistSession) renewal = { replaced: currentTokens(ctx).accessToken ?? '', tokens: refreshed }
+    return refreshed
+  }
+  if (!tokens.accessToken || accessTokenExpired(tokens.accessToken, Date.now())) {
+    const refreshed = await refresh()
+    if (!refreshed) {
+      if (!tokens.accessToken) return null
+    } else {
+      tokens = { ...tokens, ...refreshed }
+    }
   }
 
   const doFetch = (t: SOTATokens) =>
@@ -693,8 +713,10 @@ async function authorizedFetch(
   let response = await doFetch(tokens)
   // Same statuses app-polo treats as an expired token (the API has been
   // seen returning 500 for auth failures).
-  if (response.status === 401 || response.status === 403 || response.status === 500) {
-    const refreshed = await refreshTokens(ctx, { persistSession })
+  // A request that is not idempotent is not repeated after a 500, which may
+  // mean it landed.
+  if (response.status === 401 || response.status === 403 || (response.status === 500 && idempotent)) {
+    const refreshed = await refresh()
     if (refreshed) {
       response = await doFetch({ ...tokens, ...refreshed })
     }
@@ -987,6 +1009,13 @@ defineExtension({
     registerHook('adifImport', { hook: AdifImportHook, key: manifest.key })
     registerHook('spots', { hook: SpotsHook, key: manifest.key })
     registerHook('account', { hook: AccountHook, key: manifest.key })
+    registerHook('transfer', {
+      hook: createSotaTransferHook({
+        fetch: (path, { idempotent, ...options }, ctx) => authorizedFetch(`${SOTA_DB}/${path}`, options, ctx, { idempotent }),
+        hasAccount: (ctx) => Boolean(currentTokens(ctx).accessToken || currentTokens(ctx).refreshToken),
+      }),
+      key: manifest.key,
+    })
     // Priority 100 — see POTA's identical comment: must run before every
     // lookup source (QRZ 99, ...) so the summit's grid is resolved before a
     // home-QTH lookup can set callInfo.grid and trip this hook's

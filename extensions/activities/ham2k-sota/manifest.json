@@ -2,8 +2,8 @@
   "key": "ham2k-sota",
   "name": "SOTA: Summits on the Air",
   "shortName": "SOTA",
-  "version": "0.2.11",
-  "description": "Activate and chase summits worldwide; spots on SOTAwatch",
+  "version": "0.3.0",
+  "description": "Activate and chase summits worldwide; spots on SOTAwatch; uploads to the SOTA database",
   "category": "activity",
   "icon": "image-filter-hdr",
   "accentColor": "#6295BF",
@@ -25,7 +25,8 @@
     "ref:sota",
     "ref:sotaActivation",
     "scoring",
-    "spots"
+    "spots",
+    "transfer"
   ],
   "domains": [
     "api-db2.sota.org.uk",
@@ -45,7 +46,7 @@
   },
   "translations": {
     "es": {
-      "description": "Activa y caza cumbres en todo el mundo; spots en SOTAwatch",
+      "description": "Activa y caza cumbres en todo el mundo; spots en SOTAwatch; subidas a la base de datos de SOTA",
       "keywords": [
         "cumbres",
         "activación"
