@@ -112,3 +112,10 @@ test("the tally counts states and how many of them are confirmed", async () => {
   assert.equal(tally.states.label, "2 States")
   assert.equal(tally.states.summary, "1 confirmed")
 })
+
+// Spanish agrees in number: one state reads "1 confirmado", never "1 confirmados".
+test("one confirmed state reads in the singular", async () => {
+  const slot = (ref: string, level: QsoClaim["level"]) => ({ holder: "KI2D@FN31", ref, band: null, mode: null, level }) as never
+  const tally = await wasProgram.summarizeClaims({ holder: "KI2D@FN31", edition: "", slots: [slot("CT", "confirmed"), slot("NY", "worked")] }, { ...ctx, locale: "es" })
+  assert.equal(tally.states.summary, "1 confirmado")
+})

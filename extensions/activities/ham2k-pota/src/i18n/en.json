@@ -13,6 +13,8 @@
   "useDevServersDescription": "Spots and park lookups go to devapi.pota.app; spots are read from both servers",
   "oneParkHunted": "1 Park Hunted",
   "manyParksHunted": "{{formatted}} Parks Hunted",
+  "oneParkConfirmed": "1 confirmed",
+  "manyParksConfirmed": "{{formatted}} confirmed",
   "httpError": "POTA API returned HTTP {{status}}",
   "postRefused": "POTA refused the spot for {{calls}}",
   "alreadyPosted": "{{count}} other spot(s) did go out.",
