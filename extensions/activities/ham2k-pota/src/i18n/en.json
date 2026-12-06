@@ -22,5 +22,13 @@
   "sigFieldsLabel": "Park fields",
   "sigFieldsDescription": "Which ADIF fields name the parks in this file.",
   "sigFieldsPotaRef": "POTA_REF only",
-  "sigFieldsBoth": "POTA_REF and SIG_INFO"
+  "sigFieldsBoth": "POTA_REF and SIG_INFO",
+  "refsLabel": "Park references",
+  "refsDescription": "How this file names the parks of an n-fer and of a park-to-park contact.",
+  "refsLists": "Lists: one file for every park, a record for each contact",
+  "refsOldStyle": "Old style: a file for each park, a record for each park hunted",
+  "oldStyleRefs": "Old-style ADIF references",
+  "oldStyleRefsOn": "A file for each park, and a record for each park in a park-to-park contact",
+  "oldStyleRefsOff": "One file for every park, and one record for each contact",
+  "staleExports": "This list of POTA files is out of date. Open the exports again."
 }

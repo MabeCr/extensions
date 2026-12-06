@@ -18,9 +18,32 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
+import type { HookContext } from "@ham2k/extension-sdk"
+
 import { loadExtension } from "./sdkGapTesting.ts"
 
-const pota = await loadExtension(() => import("./index.ts"))
+/// POTA's settings-panel switch for old-style references, which an app older
+/// than extension API 33 shows in place of the export choice.
+let panelOldStyle = false
+let settingsFail = false
+const saved: Record<string, unknown>[] = []
+
+const pota = await loadExtension(() => import("./index.ts"), {
+  hostCalls: {
+    getSettings: () => {
+      if (settingsFail) throw new Error("host call refused")
+      return { extensions: { "extension_ham2k-pota": { oldStyleRefs: panelOldStyle } } }
+    },
+    setSettings: (params) => {
+      saved.push(params)
+      return null
+    },
+  },
+})
+
+/// An app at extension API 33, which shows the export choice and tells the
+/// listing about it. `apiVersion` is newer than the SDK these tests build with.
+const api33 = { apiVersion: 33 } as unknown as Partial<HookContext>
 
 interface Delegation {
   category: string
@@ -172,7 +195,7 @@ test("refuses a per-park option listed by an older POTA", async () => {
   delegated = []
   await assert.rejects(
     pota.runHook("export", "generateExport", { operation, qsos, exportType: "potaActivation-adif", exportKey: "ham2k-pota-adif:US-0001" }, { key: "ham2k-pota" }),
-    /unknown export/,
+    /out of date/,
   )
   assert.equal(delegated.length, 0)
 })
@@ -254,4 +277,244 @@ test("the POTA file offers the park-fields choice, defaulting to POTA_REF only",
     assert.deepEqual(choice.options.map((o) => o.value), ["potaRef", "both"])
   }
   assert.deepEqual(types.map((d) => d.exportType), ["potaActivation-adif"])
+})
+
+// Old-style references, for logging software and uploads that take one park
+// per record: the way POTA's uploader read files before it took lists.
+const oldStyle = { choices: { refs: "oldStyle" } }
+const oldStyleOptions = (op: Record<string, unknown>, more: Record<string, unknown> = {}) =>
+  pota.runHook(
+    "export",
+    "suggestExportOptions",
+    { operation: op, qsos, exportSettingsByType: { "potaActivation-adif": oldStyle }, ...more },
+    { key: "ham2k-pota", ctx: api33 },
+  ) as Promise<Record<string, unknown>[]>
+
+test("the POTA file offers old-style references, defaulting to lists", async () => {
+  const types = (await pota.runHook("export", "getExportTypes", {}, { key: "ham2k-pota", ctx: api33 })) as Record<string, unknown>[]
+  const choice = (types[0].choices as { key: string; default: string; options: { value: string }[] }[]).find((c) => c.key === "refs")!
+  assert.equal(choice.default, "lists")
+  assert.deepEqual(choice.options.map((o) => o.value), ["lists", "oldStyle"])
+})
+
+test("old-style references are a file per park, each claiming that park alone", async () => {
+  const listed = await oldStyleOptions(operation)
+  assert.deepEqual(listed.map((o) => o.ref), ["US-0001", "US-0002"])
+  assert.deepEqual(listed.map((o) => o.exportKey), ["ham2k-pota-adif:US-0001", "ham2k-pota-adif:US-0002"])
+  // Still POTA's type, so its settings, the pick included, reach every file.
+  for (const option of listed) assert.equal(option.exportType, "potaActivation-adif")
+  assert.match(listed[1].filename as string, /N0DEV at US-0002\.adi$/)
+  // One file per upload, not the single file for every park.
+  for (const option of listed) assert.doesNotMatch(option.instructions as string, /single file/)
+})
+
+test("old-style references offer no file for a park with no contacts", async () => {
+  // An empty log would be uploaded for a park that was never activated.
+  const onlyFirst = { ...operation, refs: operation.refs.filter((r) => r.ref !== "US-0002") }
+  const segments = [{ fromMillis: 0, operation: onlyFirst }, { fromMillis: Date.UTC(2026, 6, 1, 13), operation }]
+  assert.deepEqual((await oldStyleOptions(operation, { segments })).map((o) => o.ref), ["US-0001"])
+})
+
+test("an operator who turned the settings switch on keeps old style once the app reaches API 33", async () => {
+  // The app saves only a pick, and reads an unpicked choice as its default.
+  const refsDefault = async () => {
+    const types = (await pota.runHook("export", "getExportTypes", {}, { key: "ham2k-pota", ctx: api33 })) as Record<string, unknown>[]
+    return (types[0].choices as { key: string; default: string }[]).find((c) => c.key === "refs")!.default
+  }
+  assert.equal(await refsDefault(), "lists")
+  panelOldStyle = true
+  try {
+    assert.equal(await refsDefault(), "oldStyle")
+  } finally {
+    panelOldStyle = false
+  }
+})
+
+test("the export choice, not the settings switch, decides on an app at API 33", async () => {
+  panelOldStyle = true
+  try {
+    const listed = (await pota.runHook("export", "suggestExportOptions", { operation, qsos, exportSettingsByType: { "potaActivation-adif": { choices: { refs: "lists" } } } }, {
+      key: "ham2k-pota",
+      ctx: api33,
+    })) as Record<string, unknown>[]
+    assert.deepEqual(listed.map((o) => o.exportKey), ["ham2k-pota-adif"])
+  } finally {
+    panelOldStyle = false
+  }
+})
+
+test("a park's old-style file claims that park alone, in every segment", async () => {
+  delegated = []
+  answer = [{ ok: true, value: { content: "x" } }]
+  const segments = [{ fromMillis: 0, operation }]
+  const result = (await pota.runHook(
+    "export",
+    "generateExport",
+    { operation, qsos, segments, exportType: "potaActivation-adif", exportKey: "ham2k-pota-adif:US-0002", exportSettings: oldStyle },
+    { key: "ham2k-pota", ctx: api33 },
+  )) as { filename: string }
+  const parks = (op: unknown) => (op as typeof operation).refs.filter((r) => r.type === "potaActivation").map((r) => r.ref)
+  const segmentOperation = (delegated[0].args.segments as { operation: Record<string, unknown> }[])[0].operation
+  assert.deepEqual(parks(delegated[0].args.operation), ["US-0002"])
+  assert.deepEqual(parks(segmentOperation), ["US-0002"])
+  // The mark that has POTA's adifFields hook write a record per hunted park,
+  // on whichever operation the writer hands it for a contact.
+  assert.equal((delegated[0].args.operation as Record<string, unknown>).potaOldStyleRefs, true)
+  assert.equal(segmentOperation.potaOldStyleRefs, true)
+  assert.equal(delegated[0].args.mainHandler, "ham2k-pota")
+  assert.deepEqual(delegated[0].args.includeFieldsFrom, ["ham2k-satellites"])
+  assert.match(result.filename, /N0DEV at US-0002\.adi$/)
+})
+
+test("old-style references are a record per hunted park in POTA's own file", async () => {
+  // A record listing two parks would be read as a contact with the first alone.
+  type Field = { name: string; value: string }
+  const value = (set: Field[], name: string) => set.find((f) => f.name === name)?.value
+  // A park's old-style file marks the operation it hands the writer; an app
+  // older than extension API 25 passes this hook no export settings.
+  const onePark = { ...operation, refs: [{ type: "potaActivation", ref: "US-0001" }], potaOldStyleRefs: true }
+  const sets = (await pota.runHook("adifFields", "fieldCombinationsForOneQSO", {
+    qso: severalParks,
+    operation: onePark,
+    mainHandler: true,
+    exportSettings: { choices: { refs: "oldStyle", sigFields: "both" } },
+  })) as Field[][]
+  assert.deepEqual(sets.map((set) => value(set, "POTA_REF")), ["US-0003", "US-0004"])
+  assert.deepEqual(sets.map((set) => value(set, "SIG_INFO")), ["US-0003", "US-0004"])
+  for (const set of sets) assert.equal(value(set, "MY_POTA_REF"), "US-0001")
+
+  // The park-fields pick still holds: POTA_REF alone.
+  const plain = (await pota.runHook("adifFields", "fieldCombinationsForOneQSO", {
+    qso: severalParks,
+    operation: onePark,
+    mainHandler: true,
+    exportSettings: { choices: { refs: "oldStyle", sigFields: "potaRef" } },
+  })) as Field[][]
+  assert.deepEqual(plain.map((set) => set.map((f) => f.name)), [["MY_POTA_REF", "POTA_REF"], ["MY_POTA_REF", "POTA_REF"]])
+
+  // The one file for every park lists the parks hunted, whatever the pick: a
+  // panel listed before the operator picked old style still writes that file.
+  const listing = await pota.runHook("adifFields", "fieldCombinationsForOneQSO", { qso: severalParks, operation, mainHandler: true, exportSettings: oldStyle })
+  assert.deepEqual(listing, [])
+  const noSettings = await pota.runHook("adifFields", "fieldCombinationsForOneQSO", { qso: severalParks, operation: onePark, mainHandler: true })
+  assert.equal((noSettings as unknown[]).length, 2, "an app older than API 25 sends no export settings")
+})
+
+// An app older than extension API 33 tells the listing nothing of the export's
+// settings, so the pick is a switch on POTA's own settings panel there.
+test("an older app offers old-style references on POTA's settings panel, not with the export", async () => {
+  const types = (await pota.runHook("export", "getExportTypes", {}, { key: "ham2k-pota" })) as Record<string, unknown>[]
+  assert.deepEqual((types[0].choices as { key: string }[]).map((c) => c.key), ["sigFields"])
+
+  const fields = async (ctx?: Partial<HookContext>) => {
+    const definition = (await pota.runHook("settingsPanel", "getDefinition", { panelKey: "ham2k-pota" }, { ctx })) as { elements: { key?: string }[] }
+    return definition.elements.map((e) => e.key)
+  }
+  assert.ok((await fields()).includes("oldStyleRefs"))
+  // Beside the export choice it would be a second switch for the same files.
+  assert.ok(!(await fields(api33)).includes("oldStyleRefs"))
+
+  saved.length = 0
+  await pota.runHook("settingsPanel", "onChangeField", { fieldKey: "oldStyleRefs", value: true })
+  assert.deepEqual(saved.map((p) => (p as { values: unknown }).values), [{ oldStyleRefs: true }])
+})
+
+test("an older app's settings switch makes a file per park", async () => {
+  assert.deepEqual((await options(operation)).map((o) => o.exportKey), ["ham2k-pota-adif"])
+  panelOldStyle = true
+  try {
+    assert.deepEqual((await options(operation)).map((o) => o.exportKey), ["ham2k-pota-adif:US-0001", "ham2k-pota-adif:US-0002"])
+
+    // The pick reaches POTA's adifFields hook on the operation, so each hunted
+    // park gets its own record on an app that passes the hook no settings.
+    delegated = []
+    answer = [{ ok: true, value: { content: "x" } }]
+    await pota.runHook(
+      "export",
+      "generateExport",
+      { operation, qsos, exportType: "potaActivation-adif", exportKey: "ham2k-pota-adif:US-0001", exportSettings: { choices: { sigFields: "both" } } },
+      { key: "ham2k-pota" },
+    )
+    assert.equal((delegated[0].args.operation as Record<string, unknown>).potaOldStyleRefs, true)
+  } finally {
+    panelOldStyle = false
+  }
+})
+
+test("an older app's park file is refused once the switch is off again", async () => {
+  // A panel listed before the switch went off: the file would be a second
+  // upload of that park beside the one file for every park.
+  delegated = []
+  await assert.rejects(
+    pota.runHook("export", "generateExport", { operation, qsos, exportType: "potaActivation-adif", exportKey: "ham2k-pota-adif:US-0001" }, { key: "ham2k-pota" }),
+    /out of date/,
+  )
+  assert.equal(delegated.length, 0)
+})
+
+test("an older app's one file is refused once the switch is on", async () => {
+  // A panel listed before the switch went on: an operator who wants a park per
+  // record would upload a file that lists parks, and lose all but the first.
+  panelOldStyle = true
+  try {
+    delegated = []
+    await assert.rejects(generate(), /out of date/)
+    assert.equal(delegated.length, 0)
+  } finally {
+    panelOldStyle = false
+  }
+})
+
+test("a park's file is refused when none of the contacts handed over were made there", async () => {
+  // Its contacts deleted since the listing, the app hands over none, or every
+  // other park's: an empty upload, or another park's contacts claimed for this one.
+  const onlyFirst = { ...operation, refs: operation.refs.filter((r) => r.ref !== "US-0002") }
+  const segments = [{ fromMillis: 0, operation: onlyFirst }, { fromMillis: Date.UTC(2026, 6, 1, 13), operation }]
+  for (const handed of [[], qsos]) {
+    delegated = []
+    await assert.rejects(
+      pota.runHook(
+        "export",
+        "generateExport",
+        { operation, qsos: handed, segments, exportType: "potaActivation-adif", exportKey: "ham2k-pota-adif:US-0002", exportSettings: oldStyle },
+        { key: "ham2k-pota", ctx: api33 },
+      ),
+      /out of date/,
+    )
+    assert.equal(delegated.length, 0)
+  }
+})
+
+test("a switch that cannot be read fails the export, naming it", async () => {
+  // Read as off, it would quietly write lists for an operator who picked old style.
+  settingsFail = true
+  try {
+    await assert.rejects(options(operation), /old-style ADIF references switch/)
+  } finally {
+    settingsFail = false
+  }
+})
+
+test("the one file is refused for a request that picks old style", async () => {
+  // The app lists and writes from the same settings; a caller that splits them
+  // would otherwise upload lists for an operator who picked a park per record.
+  delegated = []
+  await assert.rejects(
+    pota.runHook("export", "generateExport", { operation, qsos, exportType: "potaActivation-adif", exportKey: "ham2k-pota-adif", exportSettings: oldStyle }, { key: "ham2k-pota", ctx: api33 }),
+    /out of date/,
+  )
+  assert.equal(delegated.length, 0)
+})
+
+test("a switch that cannot be read leaves the export types listed, defaulting to lists", async () => {
+  // The app lists every program's types together, and one that fails fails
+  // them all: Full ADIF and every Cabrillo with it.
+  settingsFail = true
+  try {
+    const types = (await pota.runHook("export", "getExportTypes", {}, { key: "ham2k-pota", ctx: api33 })) as Record<string, unknown>[]
+    const choice = (types[0].choices as { key: string; default: string }[]).find((c) => c.key === "refs")!
+    assert.equal(choice.default, "lists")
+  } finally {
+    settingsFail = false
+  }
 })

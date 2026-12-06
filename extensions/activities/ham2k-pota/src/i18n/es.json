@@ -22,5 +22,13 @@
   "sigFieldsLabel": "Campos de parque",
   "sigFieldsDescription": "Qué campos ADIF nombran los parques en este archivo.",
   "sigFieldsPotaRef": "Solo POTA_REF",
-  "sigFieldsBoth": "POTA_REF y SIG_INFO"
+  "sigFieldsBoth": "POTA_REF y SIG_INFO",
+  "refsLabel": "Referencias de parques",
+  "refsDescription": "Cómo nombra este archivo los parques de una activación múltiple y de un contacto parque a parque.",
+  "refsLists": "Listas: un archivo para todos los parques, un registro por contacto",
+  "refsOldStyle": "Estilo antiguo: un archivo por parque, un registro por parque cazado",
+  "oldStyleRefs": "Referencias ADIF de estilo antiguo",
+  "oldStyleRefsOn": "Un archivo por parque, y un registro por parque en un contacto parque a parque",
+  "oldStyleRefsOff": "Un archivo para todos los parques, y un registro por contacto",
+  "staleExports": "Esta lista de archivos de POTA está desactualizada. Abre las exportaciones de nuevo."
 }
