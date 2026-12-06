@@ -2,7 +2,7 @@
   "key": "ham2k-arrl-10",
   "name": "ARRL 10-Meter Contest",
   "shortName": "ARRL 10",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Work everyone on 10m, CW and phone: state or province from W/VE and Mexico, serial from DX; second full weekend of December",
   "category": "contest",
   "icon": "numeric-10-box",

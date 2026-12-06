@@ -1,6 +1,6 @@
 {
   "name": "@ham2k/ext-ki2d-hrwbota",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "Ham2K Logger extension: Ham Radio Workbenches On The Air, with host spots, a chaser's score, and a host's contacts and status sent to the HRWBOTA tracker",
   "author": "Sebastian Delmont <sd@ham2k.com>",
@@ -13,7 +13,7 @@
     "pack": "npm run build && h2kext-pack build"
   },
   "devDependencies": {
-    "@ham2k/extension-sdk": "^1.23.0",
+    "@ham2k/extension-sdk": "^1.33.0",
     "@ham2k/extension-tools": "^1.22.0",
     "esbuild": "^0.25.5"
   },

@@ -1,6 +1,6 @@
 {
   "name": "@ham2k/ext-r1-vhf-tests",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "private": true,
   "description": "Ham2K Logger extension: IARU R1 VHF Contests",
   "author": "Sebastian Delmont <sd@ham2k.com>",
@@ -24,7 +24,7 @@
     "These are the ones this extension's own tests reach through the SDK."
   ],
   "devDependencies": {
-    "@ham2k/extension-sdk": "^1.15.0",
+    "@ham2k/extension-sdk": "^1.33.0",
     "@ham2k/extension-tools": "^1.15.0",
     "esbuild": "^0.25.5"
   },
