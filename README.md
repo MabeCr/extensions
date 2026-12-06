@@ -125,8 +125,9 @@ band map, a contest map and Logbook of the World uploads:
   new and permanent in the same way as HOTA's. W/VE stations, which here
   include Alaska, Hawaii and every US possession, send their section and DX
   stations only a report; the sections multiply, and for a W/VE entrant DXCC
-  entities do too. The section is suggested from N1MM's call history
-  (`n1mm-history:ARRL160`) as Sweepstakes' is, from Sweepstakes' own section
+  entities do too. The section is suggested from
+  [Super Check History](https://supercheckhistory.com/)'s call history file as
+  Sweepstakes' is, from Sweepstakes' own section
   tables, duplicated. A DX station's empty exchange is written `DX`
   in the Cabrillo log, as N1MM writes it: the ARRL publishes no template.
 
@@ -138,8 +139,8 @@ band map, a contest map and Logbook of the World uploads:
   and Mexico, a serial from DX, an ITU region from a `/MM` — and so does the
   field the operator copies it into; our own serial counts itself. Stations
   and multipliers count once per mode, and only 36 of the 48 hours score, as
-  Sweepstakes counts its 24. Locations are suggested from N1MM's call history
-  (`n1mm-history:ARRL10M`).
+  Sweepstakes counts its 24. Locations are suggested from
+  [Super Check History](https://supercheckhistory.com/)'s call history file.
 
 - **`ki2d-ssb-sprint`** — the [North American SSB Sprint](https://ssbsprint.com),
   four hours on 20, 40 and 80m, written for the catalog from the sponsor's
@@ -148,7 +149,7 @@ band map, a contest map and Logbook of the World uploads:
   so it side-loads from its `.h2kext`. Its ref type, `ssb-sprint`, is new and
   permanent in the same way as HOTA's. The exchange is a serial, a name and a
   location; the name and location are suggested from what the station sent
-  earlier in the operation, then N1MM's `SPRINTSSB` call history, then what it
+  earlier in the operation, then Super Check History's Sprint file, then what it
   sent in an earlier Sprint, NAQP or Phone Weekly Test, and the callsign
   lookup — the lookup ahead of an earlier contest for the location. Multipliers count once per contest, not
   per band, and "North America" is CQ WW's plus KH6, so the multiplier list is

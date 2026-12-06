@@ -2,7 +2,7 @@
   "key": "ki2d-ssb-sprint",
   "name": "KI2D’s North American SSB Sprint",
   "shortName": "SSB Sprint",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Four hours on 20, 40 and 80m: serial, name and state, province or country, and QSY after every solicited contact; a Saturday evening in the fall and in the spring",
   "category": "contest",
   "icon": "run-fast",
@@ -38,6 +38,9 @@
     "export",
     "ref:ssb-sprint",
     "scoring"
+  ],
+  "domains": [
+    "supercheckhistory.com"
   ],
   "sharedDependencies": {
     "@ham2k/lib-callsigns": "^1.0.0",

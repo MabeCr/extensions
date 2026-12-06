@@ -2,7 +2,7 @@
   "key": "ham2k-arrl-160",
   "name": "ARRL 160-Meter Contest",
   "shortName": "ARRL 160",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Work W/VE stations on 160m CW: report and ARRL/RAC section from W/VE, report only from DX; first full weekend of December",
   "category": "contest",
   "icon": "antenna",
@@ -37,6 +37,9 @@
     "lookup",
     "ref:arrl-160",
     "scoring"
+  ],
+  "domains": [
+    "supercheckhistory.com"
   ],
   "sharedDependencies": {
     "@ham2k/lib-callsigns": "^1.0.0",

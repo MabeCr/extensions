@@ -1,15 +1,13 @@
 // Copyright ©️ 2026 Sebastian Delmont <sd@ham2k.com>
 // SPDX-License-Identifier: MIT
 //
-// N1MM Logger+'s call history files for Sweepstakes: what each station sent
-// in earlier runnings, as one contributor keeps it (VE2FK at the time of
-// writing). One file per weekend, `SSCW_new.txt` and `SSSSB_2025-009.txt`,
-// each found by the host from its stem (`n1mm-history:SSCW`) whatever it is
-// renamed to next.
+// Super Check History's call history files for Sweepstakes: what each station
+// sent in earlier runnings, from the logs sent to Super Check Partial
+// (supercheckhistory.com). One file per weekend, in N1MM Logger+'s format,
+// each at the same address from one year to the next.
 //
-// The file is "a helping file, LOG what you copy", as its own header says, so
-// what it holds is offered as a suggestion the operator overwrites, never as
-// the exchange itself.
+// What it holds is offered as a suggestion the operator overwrites, never as
+// the exchange itself: log what you copy.
 //
 // Separate from index.ts so it can be unit-tested: index.ts calls
 // `defineExtension` at import time.
@@ -18,19 +16,23 @@ import type { HookContext, JSONValue, LookupResult } from "@ham2k/extension-sdk"
 import { parseCallsign } from "@ham2k/lib-callsigns"
 import { priorSent } from "@ham2k/lib-contest-exchange"
 
-import { normalizeCheck } from "./entry.ts"
+import { normalizeCheck, normalizePrecedence } from "./entry.ts"
 import type { SSMode } from "./schedule.ts"
 import { TYPE } from "./type.ts"
 import { lookupSection, normalizeSection, prefixSection, stateForSection } from "./exchange.ts"
 
-/// What a station sent, by call: `[section, check]`, either of them '' when
-/// the file has none that is valid. A tuple rather than an object: the host
-/// caches this as JSON and replays it at every start, and there are some
-/// thirteen thousand of them.
-export type HistoryIndex = Record<string, [string, string]>
+/// What a station sent, by call: `[section, check, precedence]`, any of them
+/// '' when the file has none that is valid. A tuple rather than an object: the
+/// host caches this as JSON and replays it at every start, and there are some
+/// ten thousand of them. An older cached index has two, with no precedence.
+export type HistoryIndex = Record<string, [string, string, string?]>
 
-/// The stems of the two files, by the weekend each was kept from.
-export const HISTORY_STEMS: Record<SSMode, string> = { CW: 'SSCW', SSB: 'SSSSB' }
+/// The two files, by the weekend each was kept from: where each is published,
+/// and the stem of its data file's key.
+export const HISTORY_FILES: Record<SSMode, { url: string; stem: string }> = {
+  CW: { url: 'https://supercheckhistory.com/downloads/N1MM/ARRL-SS-CW.txt', stem: 'SSCW' },
+  SSB: { url: 'https://supercheckhistory.com/downloads/N1MM/ARRL-SS-SSB.txt', stem: 'SSSSB' },
+}
 
 /// A check as the file writes it — a number, `8` for 08 — as the exchange
 /// sends it, or '' for none. `-1` is the file's "unknown", and so is `0`
@@ -43,13 +45,13 @@ function historyCheck(value: string): string {
   return digits.padStart(2, '0')
 }
 
-/// Parses an N1MM call history file into a [HistoryIndex].
+/// Parses a call history file in N1MM's format into a [HistoryIndex].
 ///
-/// The `!!Order!!` line names the columns — `!!Order!!,Call,Sect,State,CK,UserText,`
-/// in today's files — and is read rather than assumed, case aside, as N1MM
-/// reads it. Without one the columns are N1MM's default order. Lines starting
-/// `#` are comments, other `!!` lines are N1MM import directives, and either
-/// separator, comma or semicolon, is accepted.
+/// The `!!Order!!` line names the columns — `!!Order!!,Call,Exch1,CK,Sect,UserText`
+/// in today's files, `Exch1` the precedence — and is read rather than
+/// assumed, case aside, as N1MM reads it. Without one the columns are N1MM's
+/// default order. Lines starting `#` are comments, other `!!` lines are N1MM
+/// import directives, and either separator, comma or semicolon, is accepted.
 export function parseHistory(body: string): HistoryIndex {
   let columns = ['call', 'name', 'loc1', 'loc2', 'sect', 'state', 'ck']
   const index: HistoryIndex = {}
@@ -70,7 +72,8 @@ export function parseHistory(body: string): HistoryIndex {
     const call = column('call').toUpperCase()
     const section = normalizeSection(column('sect'))
     const check = historyCheck(column('ck'))
-    if (call && (section || check)) index[call] = [section, check]
+    const precedence = normalizePrecedence(column('exch1') || column('prec'))
+    if (call && (section || check || precedence)) index[call] = [section, check, precedence]
   }
   return index
 }
@@ -92,22 +95,25 @@ export function removeHistory(mode: SSMode): void {
 ///
 /// A portable call the file does not list (`K2LE/1`) still finds its check
 /// under the plain call — the year licensed goes wherever the operator goes —
-/// but not its section, which is wherever the station is today.
-export function historyFor(call: string, mode: JSONValue | undefined): { section: string; check: string } | undefined {
+/// but not its section or precedence: where the station is today, and the
+/// entry it makes from there.
+export function historyFor(call: string, mode: JSONValue | undefined): { section: string; check: string; precedence: string } | undefined {
   const upper = call.trim().toUpperCase()
   if (!upper) return undefined
   const order: SSMode[] = mode === 'SSB' ? ['SSB', 'CW'] : ['CW', 'SSB']
   const files = order.map((m) => indexes[m]).filter((index): index is HistoryIndex => !!index)
 
-  for (const index of files) {
-    const entry = index[upper]
-    if (entry) return { section: entry[0], check: entry[1] }
+  // Each part from the first file that has it: a row may carry only some.
+  const entries = files.map((index) => index[upper]).filter((entry) => !!entry)
+  if (entries.length) {
+    const first = (at: 0 | 1 | 2) => entries.find((entry) => entry[at])?.[at] ?? ''
+    return { section: first(0), check: first(1), precedence: first(2) }
   }
   const base = String(parseCallsign(upper).baseCall ?? '').toUpperCase()
   if (!base || base === upper) return undefined
   for (const index of files) {
     const entry = index[base]
-    if (entry?.[1]) return { section: '', check: entry[1] }
+    if (entry?.[1]) return { section: '', check: entry[1], precedence: '' }
   }
   return undefined
 }
@@ -168,23 +174,25 @@ export function historyLookup(call: string, operation: Record<string, JSONValue>
   return [answer]
 }
 
-/// The check and section to offer [qso]'s station in [operation], from the
-/// first source that has one:
+/// The precedence, check and section to offer [qso]'s station in
+/// [operation], from the first source that has one:
 ///
 ///   * what it sent earlier in THIS operation — copied minutes ago;
-///   * N1MM's call history ([historyFor]);
+///   * Super Check History's file ([historyFor]);
 ///   * what it sent in an earlier Sweepstakes — its section only where the
 ///     lookup's state, when it is a section on its own, agrees: the station
 ///     can have moved, and the lookup is the fresher word on where it is.
 ///
-/// Nothing else fills either: the lookup only RANKS sections
-/// (`preferredSections`), and nothing but the station knows its check.
+/// Nothing else fills any of them: the lookup only RANKS sections
+/// (`preferredSections`), and nothing but the station knows its check or the
+/// entry it makes this year. A precedence offered is last year's, there to be
+/// typed over.
 export async function suggestedExchange(
   ctx: HookContext,
   operation: Record<string, JSONValue>,
   qso: Record<string, JSONValue> | undefined,
   mode: JSONValue | undefined,
-): Promise<{ check: string; section: string }> {
+): Promise<{ precedence: string; check: string; section: string }> {
   const their = (qso?.their as Record<string, JSONValue>) ?? {}
   const call = typeof their.call === 'string' ? their.call : ''
   const { here, before } = await priorSent(ctx, {
@@ -192,11 +200,16 @@ export async function suggestedExchange(
     operation,
     qso,
     refTypes: [TYPE],
-    read: { check: (ref) => normalizeCheck(ref.theirCheck), section: (ref) => normalizeSection(ref.theirSection) },
+    read: {
+      precedence: (ref) => normalizePrecedence(ref.theirPrecedence),
+      check: (ref) => normalizeCheck(ref.theirCheck),
+      section: (ref) => normalizeSection(ref.theirSection),
+    },
   })
   const file = historyFor(call, mode)
   const looked = lookupSection(their)
   return {
+    precedence: here.precedence || file?.precedence || before.precedence,
     check: here.check || file?.check || before.check,
     section: here.section || file?.section || (looked && looked !== before.section ? '' : before.section),
   }

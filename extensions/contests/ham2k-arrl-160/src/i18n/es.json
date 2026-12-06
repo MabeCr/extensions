@@ -25,8 +25,8 @@
   "adifExport": "ADIF para {{contest}}",
   "cabrilloExport": "Cabrillo para {{contest}}",
   "entitiesHeading": "Entidades DXCC: {{count}}",
-  "historyFileName": "Historial de N1MM: ARRL 160",
-  "historyFileDescription": "La sección que cada estación envió en Concursos ARRL 160 Metros anteriores, del archivo de historial de N1MM Logger+, sugerida al registrar. Registra lo que copies.",
+  "historyFileName": "Super Check History: ARRL 160",
+  "historyFileDescription": "La sección que cada estación envió en Concursos ARRL 160 Metros anteriores, del archivo de historial de Super Check History (supercheckhistory.com), sugerida al registrar. Registra lo que copies.",
   "regionLabel": "Región UIT",
   "regionLabelShort": "Rgn"
 }

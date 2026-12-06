@@ -54,7 +54,7 @@ import {
   sendsLocation,
 } from "./exchange.ts"
 import type { StationKind } from "./exchange.ts"
-import { HISTORY_STEM, historyLookup, loadHistory, parseHistory, removeHistory, suggestedLocation } from "./history.ts"
+import { HISTORY_URL, historyLookup, loadHistory, parseHistory, removeHistory, suggestedLocation } from "./history.ts"
 import { ENTRY_CLASSES, MODE_CLASSES, cabrilloCategories, contestRules } from "./entry.ts"
 
 import manifest from "../manifest.json" with { type: "json" }
@@ -591,14 +591,13 @@ const LookupHook = {
   },
 }
 
-/// N1MM's call history file, by the stem its updates share. Kept a week: the
-/// contributor updates it around each running, and a stale copy only costs a
-/// suggestion.
+/// Super Check History's call history file. Kept a week: the site rebuilds
+/// its files twice a week, and a stale copy only costs a suggestion.
 const historyDataFile: DataFileDefinition = {
   key: `${manifest.key}-history`,
   name: (_args: Record<string, never>, ctx: HookContext) => tFor(ctx)('historyFileName'),
   description: (_args: Record<string, never>, ctx: HookContext) => tFor(ctx)('historyFileDescription'),
-  url: `n1mm-history:${HISTORY_STEM}`,
+  url: HISTORY_URL,
   maxAgeInDays: 7,
   fetchType: 'raw',
   category: TYPE,

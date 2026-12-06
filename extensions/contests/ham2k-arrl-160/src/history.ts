@@ -1,11 +1,10 @@
 // Copyright ©️ 2026 Sebastian Delmont <sd@ham2k.com>
 // SPDX-License-Identifier: MIT
 //
-// N1MM Logger+'s call history file for the ARRL 160-Meter Contest: the section
-// each station sent in earlier runnings, as one contributor keeps it (VE2FK at
-// the time of writing). Published as `ARRL160-2026-001-2.txt` and renamed with
-// every update, so the host finds the newest from its stem
-// (`n1mm-history:ARRL160`).
+// Super Check History's call history file for the ARRL 160-Meter Contest: the
+// section each station sent in earlier runnings, from the logs sent to Super
+// Check Partial (supercheckhistory.com), in N1MM Logger+'s format and at the
+// same address from one update to the next.
 //
 // What it holds is offered as a suggestion the operator overwrites, never as
 // the exchange itself: log what you copy.
@@ -22,13 +21,13 @@ import { lookupSection, normalizeSection, prefixSection, stateForSection } from 
 
 /// What a station sent, by call: its section. A plain string per call: the
 /// host caches this as JSON and replays it at every start, and there are some
-/// eleven thousand of them.
+/// six thousand of them.
 export type HistoryIndex = Record<string, string>
 
-/// The stem every update of the file is named from.
-export const HISTORY_STEM = 'ARRL160'
+/// Where the file is published.
+export const HISTORY_URL = 'https://supercheckhistory.com/downloads/N1MM/ARRL-160M.txt'
 
-/// Parses an N1MM call history file into a [HistoryIndex].
+/// Parses a call history file in N1MM's format into a [HistoryIndex].
 ///
 /// The `!!Order!!` line names the columns — `!!Order!!,Call,Exch1,` in
 /// today's file, `Exch1` being the section — and is read rather than assumed,
@@ -136,7 +135,7 @@ export function historyLookup(call: string, operation: Record<string, JSONValue>
 /// that has one:
 ///
 ///   * what it sent earlier in THIS operation — copied minutes ago;
-///   * N1MM's call history ([historyFor]);
+///   * Super Check History's file ([historyFor]);
 ///   * what it sent in an earlier running — only where the lookup's state,
 ///     when it is a section on its own, agrees: the station can have moved,
 ///     and the lookup is the fresher word on where it is.

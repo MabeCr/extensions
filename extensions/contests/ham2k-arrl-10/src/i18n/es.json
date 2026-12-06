@@ -48,6 +48,6 @@
   "overtimeMany": "**{{count}} contactos después de las 36 horas** no cuentan",
   "offTimes": "**Pausas:** {{list}}",
   "offTimesNone": "**Pausas:** ninguna todavía (30 minutos o más sin contactos)",
-  "historyFileName": "Historial de N1MM: ARRL 10",
-  "historyFileDescription": "El estado o provincia que cada estación envió en Concursos ARRL 10 Metros anteriores, del archivo de historial de N1MM Logger+, sugerido al registrar. Registra lo que copies."
+  "historyFileName": "Super Check History: ARRL 10",
+  "historyFileDescription": "El estado o provincia que cada estación envió en Concursos ARRL 10 Metros anteriores, del archivo de historial de Super Check History (supercheckhistory.com), sugerido al registrar. Registra lo que copies."
 }

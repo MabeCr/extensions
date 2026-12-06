@@ -39,7 +39,7 @@ import { contestTitle, scoringHook } from "./scorer.ts"
 import { TYPE } from "./type.ts"
 import { ALL_SECTIONS } from "./sections.ts"
 import { normalizeSection, preferredSections, stateForSection } from "./exchange.ts"
-import { HISTORY_STEMS, historyLookup, loadHistory, parseHistory, removeHistory, suggestedExchange } from "./history.ts"
+import { HISTORY_FILES, historyLookup, loadHistory, parseHistory, removeHistory, suggestedExchange } from "./history.ts"
 import {
   CHECK_PATTERN,
   ENTRY_CLASSES,
@@ -281,10 +281,10 @@ const ActivityHook = {
 
     const t = tFor(ctx)
     const their = (args.qso?.their as Record<string, JSONValue>) ?? {}
-    // The check and section this station sent before, written in as a guess:
+    // The precedence, check and section this station sent before, written in as a guess:
     // the core fills a field with it only while the field is empty or still
     // holds an earlier guess, so what the operator copies always stands.
-    const { check: historyCheck, section: historySection } = await suggestedExchange(ctx, args.operation, args.qso, opRef.mode)
+    const { precedence: historyPrecedence, check: historyCheck, section: historySection } = await suggestedExchange(ctx, args.operation, args.qso, opRef.mode)
     const preferred = preferredSections(their)
     const serialChars = await ourSerialChars(ctx, args.operation)
     // What we send after the serial, as it goes out on the air: precedence,
@@ -326,8 +326,9 @@ const ActivityHook = {
       // "4A20ENY" fills all four: a letter ends the serial, a valid
       // precedence and two check digits each move on by themselves.
       //
-      // No guesses for their serial or precedence: there is nothing to go on
-      // for a number or an entry class another station is about to send.
+      // No guess for their serial: there is nothing to go on for a number
+      // another station is about to send. Their precedence is offered as they
+      // sent it before, there to be typed over.
       {
         ...control('theirSerial', 'theirSerialLabel', 20),
         group: 'their',
@@ -345,6 +346,7 @@ const ActivityHook = {
           uppercase: true,
           pattern: PRECEDENCE_PATTERN,
           autoadvanceWhen: PRECEDENCE_PATTERN,
+          ...(historyPrecedence ? { suggestedValue: historyPrecedence } : {}),
         },
       },
       {
@@ -615,18 +617,18 @@ const LookupHook = {
   },
 }
 
-/// N1MM's call history file for one weekend, by the stem its updates share.
-/// Kept a week: the contributor updates it around each running, and a stale
-/// copy only costs a suggestion.
+/// Super Check History's call history file for one weekend. Kept a week: the
+/// site rebuilds its files twice a week, and a stale copy only costs a
+/// suggestion.
 function historyDataFile(mode: SSMode): DataFileDefinition {
   return {
-    key: `${manifest.key}-${HISTORY_STEMS[mode].toLowerCase()}`,
+    key: `${manifest.key}-${HISTORY_FILES[mode].stem.toLowerCase()}`,
     name: (_args: Record<string, never>, ctx: HookContext) => {
       const t = tFor(ctx)
       return t('historyFileName', { mode: t(`mode_${mode}`) })
     },
     description: (_args: Record<string, never>, ctx: HookContext) => tFor(ctx)('historyFileDescription'),
-    url: `n1mm-history:${HISTORY_STEMS[mode]}`,
+    url: HISTORY_FILES[mode].url,
     maxAgeInDays: 7,
     fetchType: 'raw',
     category: 'ss',
