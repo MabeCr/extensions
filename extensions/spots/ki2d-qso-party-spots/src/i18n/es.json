@@ -1,7 +1,9 @@
 {
-  "noParty": "Esta operación no está en un QSO party",
+  "noParty": "Esta operación no está en un evento compatible",
   "noCall": "Esta operación no tiene indicativo de estación para el spot",
   "noCounty": "Configura tu condado en los ajustes de {{party}} antes de publicar un spot",
+  "noPark": "Agrega el parque estatal de Georgia que activas como referencia POTA antes de publicar un spot",
+  "parkNotListed": "{{parks}} no es uno de los parques de Georgia State Parks on the Air",
   "hubRejected": "El QSO Party Hub respondió HTTP {{status}}",
   "hubUnreachable": "No se pudo contactar al QSO Party Hub: {{error}}"
 }

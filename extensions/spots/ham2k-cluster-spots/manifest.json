@@ -2,7 +2,7 @@
   "key": "ham2k-cluster-spots",
   "name": "Cluster Spots",
   "shortName": "Cluster",
-  "version": "0.4.0",
+  "version": "0.5.1",
   "api": 21,
   "description": "Brings the DX cluster's spots into the Spots panel, and posts self-spots and spots of the stations you work, through the node picked in Settings",
   "category": "spots",
@@ -19,8 +19,12 @@
   ],
   "hooks": [
     "cluster",
+    "settingsPanel",
     "spots"
   ],
+  "settings": {
+    "section": "spotting"
+  },
   "requiresClusterCommand": true,
   "sharedDependencies": {
     "@ham2k/lib-callsigns": "^1.0.0",

@@ -13,6 +13,8 @@
   "useDevServersDescription": "Los spots y las búsquedas de parques van a devapi.pota.app; los spots se leen de ambos servidores",
   "oneParkHunted": "1 parque cazado",
   "manyParksHunted": "{{formatted}} parques cazados",
+  "oneParkConfirmed": "1 confirmado",
+  "manyParksConfirmed": "{{formatted}} confirmados",
   "httpError": "La API de POTA respondió HTTP {{status}}",
   "postRefused": "POTA rechazó el spot para {{calls}}",
   "alreadyPosted": "{{count}} spot(s) sí se publicaron.",
@@ -22,5 +24,13 @@
   "sigFieldsLabel": "Campos de parque",
   "sigFieldsDescription": "Qué campos ADIF nombran los parques en este archivo.",
   "sigFieldsPotaRef": "Solo POTA_REF",
-  "sigFieldsBoth": "POTA_REF y SIG_INFO"
+  "sigFieldsBoth": "POTA_REF y SIG_INFO",
+  "refsLabel": "Referencias de parques",
+  "refsDescription": "Cómo nombra este archivo los parques de una activación múltiple y de un contacto parque a parque.",
+  "refsLists": "Listas: un archivo para todos los parques, un registro por contacto",
+  "refsOldStyle": "Estilo antiguo: un archivo por parque, un registro por parque cazado",
+  "oldStyleRefs": "Referencias ADIF de estilo antiguo",
+  "oldStyleRefsOn": "Un archivo por parque, y un registro por parque en un contacto parque a parque",
+  "oldStyleRefsOff": "Un archivo para todos los parques, y un registro por contacto",
+  "staleExports": "Esta lista de archivos de POTA está desactualizada. Abre las exportaciones de nuevo."
 }

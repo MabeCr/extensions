@@ -29,7 +29,7 @@ const operationFor = (...parks: string[]): Record<string, JSONValue> => ({
   refs: [{ type: TYPE }, ...parks.map((ref) => ({ type: 'potaActivation', ref }))],
 })
 
-const qsos = [{ uuid: 'q0', their: { call: 'W0AW' }, band: '20m', mode: 'CW', startAtMillis: Date.UTC(2026, 3, 18, 13, 30) }]
+const qsos = [{ uuid: 'q0', their: { call: 'W0AW' }, band: '20m', mode: 'CW', startAtMillis: Date.UTC(2027, 3, 18, 13, 30) }]
 
 type Option = { exportType: string; exportKey?: string; filename?: string; priority?: number }
 
@@ -50,14 +50,14 @@ test('one file is offered per park, and none without one', async () => {
 })
 
 test('the file is named exactly as the rules print it, compact names or not, and generated ahead of POTA', async () => {
-  // §7.2.1 prints `W1RCP@US-2195-20260418`.
+  // §7.2.1 prints `W1RCP@US-2195-20270418`.
   for (const compactFilenames of [false, true]) {
     const [option] = (await ga.runHook('export', 'suggestExportOptions', {
       operation: operationFor('US-2195'),
       qsos,
       compactFilenames,
     })) as Option[]
-    assert.equal(option.filename, 'W1RCP@US-2195-20260418.adi', `compactFilenames: ${compactFilenames}`)
+    assert.equal(option.filename, 'W1RCP@US-2195-20270418.adi', `compactFilenames: ${compactFilenames}`)
     assert.ok((option.priority ?? 0) > 0)
   }
 })

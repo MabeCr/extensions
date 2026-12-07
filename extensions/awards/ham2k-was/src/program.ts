@@ -161,7 +161,7 @@ function summarizeClaims({ slots }: { slots: ClaimSlot[] }, ctx: Pick<HookContex
       key: "states",
       icon: "map",
       label: count === 1 ? t("oneState") : t("manyStates", { formatted: fmtInteger(count) }),
-      summary: t("confirmed", { formatted: fmtInteger(confirmed) }),
+      summary: confirmed === 1 ? t("oneConfirmed") : t("manyConfirmed", { formatted: fmtInteger(confirmed) }),
       total: count,
     },
   }

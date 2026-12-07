@@ -1,0 +1,46 @@
+{
+  "key": "ki2d-12-days",
+  "name": "12 Days of Christmas",
+  "shortName": "12 Days",
+  "version": "0.1.0",
+  "description": "Chase the 12 Days of Christmas special event stations, W2P through W2D and the bonus stations, from December 14 to 25",
+  "category": "award",
+  "icon": "gift",
+  "accentColor": "#c62828",
+  "api": 31,
+  "requiresRadioWrite": true,
+  "requiresDraftWrite": true,
+  "keywords": [
+    "12 days of christmas",
+    "christmas",
+    "special event",
+    "event",
+    "award"
+  ],
+  "hooks": [
+    "chasing",
+    "lookup",
+    "panel"
+  ],
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  },
+  "translations": {
+    "es": {
+      "name": "12 Days of Christmas",
+      "description": "Persigue las estaciones del evento especial 12 Days of Christmas, de W2P a W2D y las estaciones bonus, del 14 al 25 de diciembre",
+      "keywords": [
+        "navidad",
+        "evento especial",
+        "diploma"
+      ]
+    }
+  }
+}

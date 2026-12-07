@@ -20,6 +20,7 @@ let subscribes = 0
 const sent: string[] = []
 let subscription: Record<string, unknown> | undefined
 const pushes: { method: string; params: Record<string, unknown> }[] = []
+const saved: Record<string, unknown>[] = []
 
 /// The app's side of `match`: patterns as they cross the bridge.
 function matcher(match: unknown): (text: string) => boolean {
@@ -43,6 +44,14 @@ const ext = await loadExtension(() => import("./index.ts"), {
     },
     putSpots: (params) => {
       pushes.push({ method: "putSpots", params })
+      return null
+    },
+    setSettings: (params) => {
+      saved.push(params)
+      return null
+    },
+    replaceSpots: (params) => {
+      pushes.push({ method: "replaceSpots", params })
       return null
     },
     removeSpots: (params) => {
@@ -253,4 +262,82 @@ test("spots go on the board as they come, each under its key, and a station's ow
   const stale = listedLine("ZS6OLD", 21030, "CW", 90)
   await ext.runHook("cluster", "onLines", { lines: [{ seq: ++seq, at: stale.at, text: stale.text }] })
   assert.deepEqual(pushes, [], "the older end of a backfill, past what the board shows, is not pushed")
+})
+
+const replacedWith = () => pushes.find(({ method }) => method === "replaceSpots")?.params.spots as Spot[]
+
+function rbnLine(call: string, freq: number, comment: string, minutesAgo = 0): string {
+  return dxLine(call, freq, comment, minutesAgo).replace("DX de W3LPL:", "DX de KM3T-#:")
+}
+
+test("RBN spots reach the board until the operator chooses to ignore them, which takes those already there off at once", async () => {
+  const definition = (await ext.runHook("settingsPanel", "getDefinition", { panelKey: "ham2k-cluster-spots" })) as { elements: { key: string; value: unknown }[] }
+  assert.equal(definition.elements.find((element) => element.key === "ignoreRbn")?.value, false, "off unless chosen")
+
+  arrive(rbnLine("9Y4ABC", 14012, "CW 20 dB 28 WPM CQ"))
+  status = { ...status, lastSeq: seq }
+  assert.ok((await board()).some((spot) => spot.their.call === "9Y4ABC"))
+
+  pushes.length = 0
+  await ext.runHook("settingsPanel", "onChangeField", { panelKey: "ham2k-cluster-spots", fieldKey: "ignoreRbn", value: true, state: {} })
+  assert.deepEqual(saved.map(({ values }) => (values as Record<string, unknown>).ignoreRbn), [true], "kept for the next runtime, not only this one")
+  assert.deepEqual(pushes.map(({ method }) => method), ["replaceSpots"])
+  const replaced = pushes[0].params.spots as Spot[]
+  assert.equal(replaced.some((spot) => spot.their.call === "9Y4ABC"), false)
+  assert.ok(replaced.length > 0, "everyone else's spots stay")
+  assert.equal((await board()).some((spot) => spot.their.call === "9Y4ABC"), false)
+})
+
+test("while ignored, a skimmer neither adds a spot nor replaces a person's spot of the same station", async () => {
+  await ext.runHook("settingsPanel", "onChangeField", { panelKey: "ham2k-cluster-spots", fieldKey: "ignoreRbn", value: true, state: {} })
+  arrive(dxLine("V31ABC", 7025, "CW up 2", 2))
+  arrive(rbnLine("V31ABC", 7024.9, "CW 30 dB 25 WPM CQ"))
+  arrive(rbnLine("J52XYZ", 10110, "CW 14 dB 20 WPM CQ"))
+  status = { ...status, lastSeq: seq }
+  const spots = await board()
+  assert.deepEqual(calls(spots.filter((spot) => spot.their.call === "V31ABC")), ["V31ABC 7025"], "the person's spot, not the newer skimmer's")
+  assert.equal(spots.some((spot) => spot.their.call === "J52XYZ"), false)
+
+  pushes.length = 0
+  await ext.runHook("cluster", "onLines", { lines: [{ seq: ++seq, at: Date.now(), text: rbnLine("C6AXX", 14030, "CW 9 dB 24 WPM CQ") }] })
+  assert.deepEqual(pushes, [], "nothing pushed for a batch of skimmer spots")
+
+  pushes.length = 0
+  await ext.runHook("settingsPanel", "onChangeField", { panelKey: "ham2k-cluster-spots", fieldKey: "ignoreRbn", value: false, state: {} })
+  const restored = replacedWith()
+  assert.ok(["C6AXX", "J52XYZ"].every((call) => restored.some((spot) => spot.their.call === call)), "unticking shows the skimmer spots that came in while ticked, at once")
+  assert.deepEqual(calls(restored.filter((spot) => spot.their.call === "V31ABC")), ["V31ABC 7024.9"], "and the newer skimmer spot over the person's again")
+})
+
+test("ticking the box shows a person's spot that a skimmer's newer one had covered, rather than taking the station off", async () => {
+  await ext.runHook("settingsPanel", "onChangeField", { panelKey: "ham2k-cluster-spots", fieldKey: "ignoreRbn", value: false, state: {} })
+  arrive(dxLine("FY5AB", 21025, "CW tnx QSO", 6))
+  arrive(rbnLine("FY5AB", 21024.9, "CW 22 dB 26 WPM CQ", 1))
+  status = { ...status, lastSeq: seq }
+  assert.deepEqual(calls((await board()).filter((spot) => spot.their.call === "FY5AB")), ["FY5AB 21024.9"], "unticked, the newest spot of all")
+
+  pushes.length = 0
+  await ext.runHook("settingsPanel", "onChangeField", { panelKey: "ham2k-cluster-spots", fieldKey: "ignoreRbn", value: true, state: {} })
+  assert.deepEqual(calls(replacedWith().filter((spot) => spot.their.call === "FY5AB")), ["FY5AB 21025"])
+  assert.deepEqual(calls((await board()).filter((spot) => spot.their.call === "FY5AB")), ["FY5AB 21025"])
+})
+
+test("a skimmer spot from the same minute as a person's does not replace it, ticked or not", async () => {
+  await ext.runHook("settingsPanel", "onChangeField", { panelKey: "ham2k-cluster-spots", fieldKey: "ignoreRbn", value: false, state: {} })
+  arrive(dxLine("TI9XX", 14018, "CW tnx QSO"))
+  status = { ...status, lastSeq: seq }
+  await board()
+  pushes.length = 0
+  await ext.runHook("cluster", "onLines", { lines: [{ seq: ++seq, at: Date.now(), text: rbnLine("TI9XX", 14017.9, "CW 18 dB 24 WPM CQ") }] })
+  assert.deepEqual(pushes, [], "nothing changes on the board")
+  assert.deepEqual(calls((await board()).filter((spot) => spot.their.call === "TI9XX")), ["TI9XX 14018"])
+})
+
+test("while ignored, a skimmer spot after a station's own QRT does not bring it back", async () => {
+  await ext.runHook("settingsPanel", "onChangeField", { panelKey: "ham2k-cluster-spots", fieldKey: "ignoreRbn", value: true, state: {} })
+  arrive(dxLine("HK0XX", 18075, "CW", 8))
+  arrive(selfLine("HK0XX", "HK0XX", 18075, "CW QRT tnx all", 4))
+  arrive(rbnLine("HK0XX", 18075, "CW 11 dB 25 WPM CQ", 1))
+  status = { ...status, lastSeq: seq }
+  assert.equal((await board()).some((spot) => spot.their.call === "HK0XX"), false)
 })

@@ -1,14 +1,14 @@
 // Copyright ©️ 2026 Sebastian Delmont <sd@ham2k.com>
 // SPDX-License-Identifier: MIT
 //
-// N1MM Logger+'s call history file for the SSB Sprint: the name and location
-// each station sent in earlier Sprints, as one contributor keeps it (VE2FK at
-// the time of writing), found by the host from its stem
-// (`n1mm-history:SPRINTSSB`) whatever it is renamed to next.
+// Super Check History's call history file for the SSB Sprint (its North
+// American Sprint, SSB): the name and location each station sent in earlier
+// Sprints, from the logs sent to Super Check Partial (supercheckhistory.com),
+// in N1MM Logger+'s format and at the same address from one update to the
+// next.
 //
-// "This is helping file, LOG what is sent", as its own header says, so what
-// it holds is offered as a suggestion the operator overwrites, never as the
-// exchange itself.
+// What it holds is offered as a suggestion the operator overwrites, never as
+// the exchange itself: log what you copy.
 //
 // Separate from index.ts so it can be unit-tested: index.ts calls
 // `defineExtension` at import time.
@@ -23,14 +23,15 @@ import { isValidLocation, normalizeLocation } from "./locations.ts"
 /// caches this as JSON and replays it at every start.
 export type HistoryIndex = Record<string, [string, string]>
 
-export const HISTORY_STEM = 'SPRINTSSB'
+/// Where the file is published.
+export const HISTORY_URL = 'https://supercheckhistory.com/downloads/N1MM/NA-SPRINT-SSB.txt'
 
 /// A single name, upper-cased — the exchange sends one.
 export function firstName(value: JSONValue | undefined): string {
   return (typeof value === 'string' ? value : '').trim().split(/\s+/)[0].toUpperCase()
 }
 
-/// Parses an N1MM call history file into a [HistoryIndex].
+/// Parses a call history file in N1MM's format into a [HistoryIndex].
 ///
 /// The `!!Order!!` line names the columns — `!!Order!!,Call,Name,State,UserText,`
 /// in today's file — and is read rather than assumed, case aside, as N1MM

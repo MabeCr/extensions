@@ -55,7 +55,7 @@ export interface Exchange {
 /// first source that has one:
 ///
 ///   * what it sent earlier in THIS operation — copied minutes ago;
-///   * N1MM's Sprint call history;
+///   * Super Check History's Sprint file;
 ///   * for the name, what it sent in an earlier Sprint, NAQP or PWT, then the
 ///     lookup's; for the location, the lookup's and the country file's, then
 ///     the one it sent before. A name doesn't move, but a station can, and

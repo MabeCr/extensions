@@ -1,6 +1,6 @@
 {
   "name": "@ham2k/ext-cwt",
-  "version": "0.2.11",
+  "version": "0.2.12",
   "private": true,
   "description": "Ham2K Logger extension: CWops CWT",
   "author": "Sebastian Delmont <sd@ham2k.com>",
@@ -27,7 +27,7 @@
     "These are the ones this extension's own tests reach through the SDK."
   ],
   "devDependencies": {
-    "@ham2k/extension-sdk": "^1.12.0",
+    "@ham2k/extension-sdk": "^1.33.0",
     "@ham2k/extension-tools": "^1.12.0",
     "esbuild": "^0.25.5"
   },

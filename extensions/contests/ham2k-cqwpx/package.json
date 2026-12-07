@@ -1,6 +1,6 @@
 {
   "name": "@ham2k/ext-cqwpx",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "private": true,
   "description": "Ham2K Logger extension: CQ WPX Contest",
   "author": "Sebastian Delmont <sd@ham2k.com>",
@@ -25,7 +25,7 @@
     "These are the ones this extension's own tests reach through the SDK."
   ],
   "devDependencies": {
-    "@ham2k/extension-sdk": "^1.12.0",
+    "@ham2k/extension-sdk": "^1.33.0",
     "@ham2k/extension-tools": "^1.12.0",
     "esbuild": "^0.25.5"
   },
