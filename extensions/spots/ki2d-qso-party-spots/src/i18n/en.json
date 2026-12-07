@@ -1,7 +1,9 @@
 {
-  "noParty": "This operation is not in a QSO party",
+  "noParty": "This operation is not in a supported event",
   "noCall": "This operation has no station callsign to spot",
   "noCounty": "Set your county in the {{party}} setup before spotting",
+  "noPark": "Add the Georgia state park you are activating as a POTA reference before spotting",
+  "parkNotListed": "{{parks}} is not one of the Georgia State Parks on the Air parks",
   "hubRejected": "The QSO Party Hub answered HTTP {{status}}",
   "hubUnreachable": "The QSO Party Hub could not be reached: {{error}}"
 }

@@ -101,7 +101,8 @@ band map, a contest map and Logbook of the World uploads:
   multi-park operator into one entry per park. Each file cites the rules
   document and sections it implements; re-read those when a new season is
   published, and move the dates in `src/event.ts` (`src/index.ts` for
-  Wisconsin) together with the manifest's `relevance.dates`.
+  Wisconsin) together with the manifest's `relevance.dates` — and, for
+  Georgia, `ki2d-qso-party-spots`' `src/gapota.ts`.
 
   All five are played through POTA: the parks are the POTA refs already being
   logged, so only Ohio, whose sponsor exchanges a three-letter park identifier,
@@ -224,7 +225,11 @@ band map, a contest map and Logbook of the World uploads:
   does both inside its `qp` extension; here neither can live in a per-event
   extension, because `fetchSpots` is handed no operation and fifty events each
   polling the feeds would be a hundred requests a cycle. It knows every party
-  through `@ham2k/qso-parties/identities` — see **Layout**.
+  through `@ham2k/qso-parties/identities` — see **Layout**. The Hub also carries
+  Georgia State Parks on the Air, whose page names a POTA park where a
+  party's names a county; that event is not a party, so its weekend and
+  parks are copied from `ham2k-gaspota` into `src/gapota.ts`, and a test
+  holds the copy to the original. Move both when a new season is published.
 - **`ki2d-aprs-spotting`** turns a self-spot into an APRS-IS position beacon
   naming the frequency and what is being activated. During a QSO party the
   beacon carries the party's own token (`NEWE 14.250 MAWOR`), which is what

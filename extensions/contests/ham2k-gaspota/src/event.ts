@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: MIT
 //
 // Georgia State Parks on the Air — what the sponsor's rules state, as data.
-// Section numbers are the "2026 GA-POTA Rules v.1.2 (4/20/2026)"
-// (https://gaparks.org/wp-content/uploads/2026/04/2026-GA-POTA-Rules-v.1.2.pdf).
+// Section numbers are the "2027 GA-POTA Rules v.1.0 (9/4/2026)"
+// (https://gaparks.org/wp-content/uploads/2026/12/2027-Rules-v.1.0.pdf), which
+// score exactly as 2026's v.1.2 did: the new Youth bonus is claimed on the
+// sponsor's form like the others, and Team entries may now span parks.
 
 import parks from "./parks.json" with { type: "json" }
 
@@ -24,10 +26,10 @@ export const LEGACY_CLAIM = `${LEGACY_TYPE}/${LEGACY_KEY.toLowerCase()}`
 export const NAME = 'Georgia State Parks on the Air'
 export const URL = 'https://gaparks.org/'
 
-/// §2: "1200 UTC, April 18, to 2359 UTC, April 19", 2026. The manifest's
+/// §2: "1200 UTC, April 17, to 2359 UTC, April 18", 2027. The manifest's
 /// `relevance.dates` has to move with these.
-export const START_MILLIS = Date.UTC(2026, 3, 18, 12, 0)
-export const END_MILLIS = Date.UTC(2026, 3, 19, 23, 59)
+export const START_MILLIS = Date.UTC(2027, 3, 17, 12, 0)
+export const END_MILLIS = Date.UTC(2027, 3, 18, 23, 59)
 
 /// §4.1: "operations on the WARC bands (12, 17, 30 and 60m) are not permitted."
 /// Nothing else is excluded.
