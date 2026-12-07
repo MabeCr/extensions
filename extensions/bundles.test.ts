@@ -323,11 +323,12 @@ test("every extension builds, packs and loads", async (t) => {
 
       // Every hook inside the extension's own key namespace — its key, or a
       // `<key>-…` under it, which is the shape the kernel's own `bundleMayDefine`
-      // reasons about. A hook registered outside it is one the app attributes to
+      // reasons about, or `<key>_…`, the SDK's own form for a second hook in a
+      // category (several chasing programs, settings panels or accounts). A hook registered outside it is one the app attributes to
       // an extension that may not even be installed.
       for (const registration of registrations) {
         assert.ok(
-          registration.key === manifest.key || registration.key.startsWith(`${manifest.key}-`),
+          registration.key === manifest.key || registration.key.startsWith(`${manifest.key}-`) || registration.key.startsWith(`${manifest.key}_`),
           `${registration.category} registered under '${registration.key}', outside '${manifest.key}'`,
         )
       }

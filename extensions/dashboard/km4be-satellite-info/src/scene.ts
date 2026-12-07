@@ -516,7 +516,8 @@ function detailHead(compact: boolean): { controls: PanelSceneControl[]; head: Pa
 /// leaves them room. Undefined when the host does not say how big the pane is, and then the plot takes what is left.
 export function plotSide(d: DetailModel, dense: Density): number | undefined {
   if (!d.pane) return undefined
-  const head = 2 * dense.headRow + 2 * dense.gap
+  // The Now Logging row is kept in view too: it is the way to start and stop logging the pass.
+  const head = (hasLogRow(d) ? 3 : 2) * (dense.headRow + dense.gap)
   const most = Math.max(120, Math.floor(Math.min(d.pane.width - 2 * dense.padding, d.pane.height - 2 * dense.padding - head)))
   return Math.floor((most * (d.skyPercent ?? DEFAULT_SKY_PERCENT)) / 100)
 }
@@ -549,12 +550,37 @@ function scrolling(children: Child[], d: { pane?: { width: number; height: numbe
   const sized = children.map((c) => ({ node: c.node, rows: Math.max(1, Math.ceil((c.height + gap) / SLOT)) }))
   if (sized.reduce((n, c) => n + c.rows * columns, 0) > MAX_SLOTS) return undefined
   return {
-    grid: sized.map((c) => ({ ...c.node, span: [columns, c.rows] })),
+    // The app gives a grid's child its slots, and refuses one that names its own width, height or padding.
+    grid: sized.map((c) => {
+      const { width: _w, height: _h, padding: _p, ...node } = c.node as PanelSceneLayoutNode & { width?: unknown; height?: unknown; padding?: unknown }
+      return { ...node, span: [columns, c.rows] } as PanelSceneLayoutNode
+    }),
     unit: [unitW, SLOT],
     gap: 0,
     columns,
     padding: dense.padding,
   }
+}
+
+/// The Sky page's Now Logging row: the indicator and Stop while this pass is being logged, else Log this pass (with what is
+/// being logged instead, if anything). Nothing for a pass that is over and not being logged.
+const hasLogRow = (d: DetailModel): boolean => !!d.tracking && (d.tracking.fillOn === true || d.tracking.logOver !== true)
+
+function logRowOf(d: DetailModel, controls: PanelSceneControl[]): PanelSceneLayoutNode | null {
+  const t = d.tracking
+  if (!t || !hasLogRow(d)) return null
+  const dense = densityOf(d.compact)
+  if (t.fillOn) {
+    controls.push(
+      { id: "logSky", kind: "nativeText", label: t.logLine || "Now Logging", style: "label" },
+      { id: "stopLog", kind: "nativeButton", label: "Stop", icon: "stop", variant: "tonal", event: "stopLog" },
+    )
+  } else {
+    if (t.logLine) controls.push({ id: "logSky", kind: "nativeText", label: t.logLine, style: "label" })
+    controls.push({ id: "logPass", kind: "nativeButton", label: "Log this pass", icon: "pencil", variant: "tonal", event: "logPass" })
+  }
+  const button = t.fillOn ? "stopLog" : "logPass"
+  return { row: [...(controls.some((c) => c.id === "logSky") ? [{ control: "logSky", flex: 1 }] : [{ spacer: 1 }]), { control: button }], spacing: dense.gap, crossAxisAlignment: "center", height: dense.headRow }
 }
 
 export function buildDetailScene(d: DetailModel): PanelScene {
@@ -568,6 +594,8 @@ export function buildDetailScene(d: DetailModel): PanelScene {
     const lines = [d.tracking?.on ? d.tracking.line : "", d.tracking?.rotorOn ? (d.tracking.rotorLine ?? "") : ""].filter(Boolean)
     const tracking = lines.length > 0
     if (tracking) controls.push({ id: "trackSky", kind: "nativeText", label: lines.join("\n"), style: "mono", align: "center" })
+    // Now Logging: what is being logged, and the button that starts it for this pass or stops it.
+    const logRow = logRowOf(d, controls)
     d.times.forEach((_, i) => controls.push({ id: timeKey(i), kind: "nativeText", label: ["Rise", "Peak", "Set"][i] ?? "Time", value: timeKey(i), style: "mono" }))
     return {
       version: 1,
@@ -579,7 +607,7 @@ export function buildDetailScene(d: DetailModel): PanelScene {
       layers: [{ id: "sky", x: 0, y: 0, width: 360, height: 360, svg: d.sky.svg }, ...(d.sky.satellite ? [d.sky.satellite] : []), ...d.sky.compass, ...d.sky.labels, ...d.sky.readout, ...(d.scrub?.layers ?? [])],
       controls: d.scrub ? [...controls, d.scrub.control, d.scrub.reset] : controls,
       layout: {
-        column: [...head, side ? { scene: true, height: side } : { scene: true, flex: 1 }, ...(tracking ? [{ control: "trackSky" }] : []), ...(d.scrub ? [{ control: "scrubHint" }] : []), ...d.times.map((_, i): PanelSceneLayoutNode => ({ control: timeKey(i) }))],
+        column: [...head, side ? { scene: true, height: side } : { scene: true, flex: 1 }, ...(logRow ? [logRow] : []), ...(tracking ? [{ control: "trackSky" }] : []), ...(d.scrub ? [{ control: "scrubHint" }] : []), ...d.times.map((_, i): PanelSceneLayoutNode => ({ control: timeKey(i) }))],
         padding: dense.padding,
         spacing: dense.gap,
         crossAxisAlignment: "stretch",
@@ -627,7 +655,7 @@ export function buildDetailScene(d: DetailModel): PanelScene {
     { id: "uplinkRadio", kind: "nativeDropdown", label: "Uplink on", value: "uplinkRadio", event: "uplinkRadio", options: uplinks, disabled: uplinks.length < 2 },
     { id: "rotate", kind: "nativeSwitch", label: "Point rotator", value: "rotate", event: "rotate" },
     { id: "rotator", kind: "nativeDropdown", label: "Rotator", value: "rotator", event: "rotator", options: rotators, disabled: rotators.length < 2 },
-    { id: "fill", kind: "nativeSwitch", label: "Log contacts via this satellite", value: "fill", event: "fill" },
+    { id: "fill", kind: "nativeSwitch", label: "Now Logging", value: "fill", event: "fill" },
     { id: "links", kind: "nativeButton", label: "Links", icon: "open-in-new", variant: "tonal", event: "links" },
   )
   children.push(

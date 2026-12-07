@@ -176,6 +176,11 @@ test("a pass already under way is traced back to where it really rose", () => {
   const full = completePass(ao7, miami, clipped, mid)
   assert.ok(Math.abs(full.aos - best.aos) < 2_000)
   assert.ok(Math.abs(full.los - best.los) < 2_000)
+  assert.equal(full.inProgress, false)
+  assert.ok(full.maxElevation >= clipped.maxElevation - 0.01, "the peak is the whole pass's")
+  // Clipped well into a long pass, the walk back still finds the rise.
+  const late = findPasses(satrec, miami, best.los - 60_000, 1, 0)[0]
+  assert.ok(Math.abs(completePass(ao7, miami, late, late.aos + 1000).aos - best.aos) < 2_000)
   // A pass that has not begun is left as it is.
   assert.equal(completePass(ao7, miami, best, best.aos - 60_000), best)
 })
@@ -276,7 +281,7 @@ test("tapping a row opens its pass: the Sky page, then Radio, then back to the l
   assert.match(sky.strings.title, /^(AO-7|FO-29) · /)
   assert.equal(sky.strings.tab, "sky")
   assert.ok(sky.strings.time0.startsWith("Rise"))
-  assert.equal(sky.controls.length, 7 + 3 + 1 + 1 + 1, "the Sky page keeps only the times under the plot, the slider and its Reset button over it, and the line that says how to use them")
+  assert.equal(sky.controls.length, 7 + 3 + 1 + 1 + 1 + 1, "the Sky page keeps only the times under the plot, the slider and its Reset button over it, the line that says how to use them, and Log this pass")
   assert.equal(sky.strings.status0, undefined)
   assert.ok(sky.controls.length <= 64)
   assert.equal(sky.controls.find((c) => c.id === "scrubHint")!.label, "Scrub across the sky chart for details, then tap Reset to clear it.")

@@ -1,0 +1,33 @@
+{
+  "key": "km4be-voice-call",
+  "name": "KM4BE Voice Call Entry",
+  "shortName": "Voice Call",
+  "version": "0.1.1",
+  "api": 22,
+  "description": "Say a callsign into your keyboard's microphone, in phonetics or letters, and it fills in the call field",
+  "category": "dashboard",
+  "icon": "account-voice",
+  "keywords": [
+    "callsign",
+    "voice",
+    "dictation",
+    "phonetic",
+    "speech",
+    "dashboard",
+    "panel"
+  ],
+  "hooks": [
+    "panel"
+  ],
+  "requiresDraftWrite": true,
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  }
+}

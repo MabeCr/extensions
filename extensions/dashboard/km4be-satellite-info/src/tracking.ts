@@ -232,6 +232,9 @@ export interface TrackingView {
   /// The satellite put on the contacts of this pass, or not.
   fillOn?: boolean
   fillLine?: string
+  /// The Now Logging indicator, empty while nothing is being logged; and whether this pass is too far gone to log.
+  logLine?: string
+  logOver?: boolean
 }
 
 /// The receivers the uplink can be sent on: every radio the app has other than the logging one, each by its name and,

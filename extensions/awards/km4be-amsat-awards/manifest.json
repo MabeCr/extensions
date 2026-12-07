@@ -1,0 +1,37 @@
+{
+  "key": "km4be-amsat-awards",
+  "name": "KM4BE AMSAT Awards",
+  "shortName": "AMSAT Awards",
+  "version": "0.5.1",
+  "description": "Track your satellite awards from your log: AMSAT's Satellite Communicators Club, Communications Achievement, Sexagesimal, Century, South Africa, Rover, GridMaster, VUCC/r and W4AMI, plus ARRL's VUCC, WAS, DXCC and WAC satellite endorsements, with maps of what you have crossed off",
+  "category": "award",
+  "icon": "satellite-variant",
+  "accentColor": "#00695c",
+  "api": 9,
+  "keywords": [
+    "amsat",
+    "satellite",
+    "gridmaster",
+    "vucc",
+    "rover",
+    "award"
+  ],
+  "hooks": [
+    "chasing",
+    "panel",
+    "settingsPanel"
+  ],
+  "settings": {
+    "section": "hunting"
+  },
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  }
+}
