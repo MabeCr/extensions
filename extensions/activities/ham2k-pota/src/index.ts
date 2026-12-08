@@ -6,7 +6,7 @@
 //   activity                       — declarative logging + operation controls
 //   adifFields                     — SIG/POTA_REF contributions for exports
 //   adifImport                     — the same fields read back on import
-//   export                         — one ADIF for every activated park, and a hunter log
+//   export                         — one ADIF for every activated park
 //   spots                          — POTA.app spots source
 //   dataFile                       — CSV database download and offline caching
 // Ref types follow app-polo's QSON convention: 'pota' for hunting,
@@ -15,8 +15,8 @@
 import { DXCC_BY_CODE } from "@ham2k/lib-dxcc-data"
 import { bandForFrequency } from "@ham2k/lib-operation-data"
 import { locationToGrid6, distanceOnEarth } from "@ham2k/lib-geo-tools"
-import { activityAdifImport, activityScorer, applyLatLonFromApiFields, contestScorer, defineExtension, host, huntingExportHook, isTestOperation, LOCATION_ACCURACY, nearbyLookupRows } from "@ham2k/extension-sdk"
-import { potaExportHook, withSigFieldsChoice, writesSigFields } from "./export.ts"
+import { activityAdifImport, activityScorer, applyLatLonFromApiFields, contestScorer, defineExtension, host, isTestOperation, LOCATION_ACCURACY, nearbyLookupRows } from "@ham2k/extension-sdk"
+import { exportChoiceWorks, OLD_STYLE_MARK, OLD_STYLE_SETTING, oldStyleSetting, potaExportHook, writesSigFields } from "./export.ts"
 import type {
   AnnotatedCallInfo,
   HookContext,
@@ -563,19 +563,22 @@ const AdifFieldsHook = {
   /// parks as one record PER hunted park, each naming its park in SIG_INFO:
   /// those sponsors read SIG_INFO, and count a record per park. POTA's own
   /// files (`mainHandler`) list every park in one record, so they take
-  /// `fieldsForOneQSO` alone, as does a contact hunting a single park.
+  /// `fieldsForOneQSO` alone, as does a contact hunting a single park, except
+  /// a park's old-style file (`OLD_STYLE_MARK`), which is a record per park too.
   async fieldCombinationsForOneQSO(
-    args: { qso: Record<string, unknown>; operation: Record<string, unknown>; mainHandler?: boolean },
+    args: { qso: Record<string, unknown>; operation: Record<string, unknown>; mainHandler?: boolean; exportSettings?: { choices?: Record<string, string> } },
     ctx: HookContext,
   ): Promise<{ name: string; value: string }[][]> {
     const huntingRefs = refsOfType(args.qso, HUNTING_TYPE)
-    if (args.mainHandler || huntingRefs.length < 2) return []
-    const fields = await AdifFieldsHook.fieldsForOneQSO({ qso: args.qso, operation: args.operation }, ctx)
+    if ((args.mainHandler && args.operation[OLD_STYLE_MARK] !== true) || huntingRefs.length < 2) return []
+    // POTA's own file keeps the operator's park-fields pick; the others always
+    // name the park in SIG_INFO.
+    const sig = writesSigFields(args)
+    const fields = await AdifFieldsHook.fieldsForOneQSO({ qso: args.qso, operation: args.operation, mainHandler: args.mainHandler, exportSettings: args.exportSettings }, ctx)
     const activationFields = fields.filter((f) => f.name.startsWith('MY_'))
     return huntingRefs.map((ref) => [
       ...activationFields,
-      { name: 'SIG', value: 'POTA' },
-      { name: 'SIG_INFO', value: ref.ref! },
+      ...(sig ? [{ name: 'SIG', value: 'POTA' }, { name: 'SIG_INFO', value: ref.ref! }] : []),
       { name: 'POTA_REF', value: ref.ref! },
     ])
   },
@@ -758,9 +761,11 @@ function simplifyStates(locationDesc: string): string {
   return states.length > 1 ? `${oneState}+${states.length - 1}` : (oneState ?? '')
 }
 
-/// Exists only to carry the developer switch to the test servers: a row in
-/// Settings' Activities section (as the manifest's `settings` declares), its
-/// one field `devMode`, and targeted at the Developer panel.
+/// A row in Settings' Activities section (as the manifest's `settings`
+/// declares), carrying the developer switch to the test servers, targeted at
+/// the Developer panel, and, on an app older than extension API 33, the
+/// old-style references switch that newer apps show with POTA's export
+/// settings.
 const SettingsPanel: DynamicSettingsPanel = {
   kind: 'dynamic',
 
@@ -782,11 +787,29 @@ const SettingsPanel: DynamicSettingsPanel = {
           devMode: true,
           target: 'developer',
         },
+        ...(exportChoiceWorks(ctx)
+          ? []
+          : [
+              {
+                type: 'field' as const,
+                fieldType: 'checkbox' as const,
+                key: OLD_STYLE_SETTING,
+                label: t('oldStyleRefs'),
+                // The value, on and off (`descriptionOff`, extension API 31).
+                description: t('oldStyleRefsOn'),
+                descriptionOff: t('oldStyleRefsOff'),
+                value: await oldStyleSetting(manifest.key),
+              },
+            ]),
       ],
     }
   },
 
   async onChangeField({ fieldKey, value }: { fieldKey: string; value: unknown }, _ctx: HookContext): Promise<void> {
+    if (fieldKey === OLD_STYLE_SETTING) {
+      await host.setSettings({ [OLD_STYLE_SETTING]: value === true })
+      return
+    }
     if (fieldKey !== 'useDevServers') return
     await host.setSettings({ useDevServers: value === true })
     // After the write, not before: a lookup between the two would read the
@@ -931,21 +954,7 @@ defineExtension({
       hook: potaExportHook({ key: manifest.key, includeFieldsFrom: ['ham2k-satellites'] }),
       key: manifest.key,
     })
-    // The chaser side: every park hunted, across the whole log — a different
-    // key so it doesn't collide with the activator registration above.
-    registerHook('export', {
-      hook: withSigFieldsChoice(
-        huntingExportHook({
-          key: manifest.key,
-          label: 'POTA',
-          huntingType: HUNTING_TYPE,
-          activationType: ACTIVATION_TYPE,
-          icon: 'pine-tree',
-          color: manifest.accentColor,
-          includeFieldsFrom: ['ham2k-satellites'],
-        }),
-      ),
-      key: `${manifest.key}-hunter`,
-    })
+    // No hunter log, unlike SOTA's: POTA takes none, and credits a hunter
+    // from the activators' logs. Offered, it reads as a file to upload.
   },
 })

@@ -1,0 +1,30 @@
+{
+  "key": "ki2d-contest-map",
+  "name": "KI2D’s Contest Map",
+  "version": "0.1.3",
+  "description": "Where the last hour’s contacts on your band are, a dot apiece on a map of the world, both radios’ bands under SO2R",
+  "category": "dashboard",
+  "icon": "map-marker-multiple",
+  "keywords": ["map", "contest", "so2r", "qso map"],
+  "hooks": [
+    "panel"
+  ],
+  "requiresRadioRead": true,
+  "translations": {
+    "es": {
+      "name": "Mapa de concurso de KI2D",
+      "description": "Dónde están los contactos de la última hora en tu banda, un punto cada uno en un mapa del mundo, las bandas de ambas radios en SO2R"
+    }
+  },
+  "api": 25,
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.1.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "key": "ham2k-arrl-10",
+  "name": "ARRL 10-Meter Contest",
+  "shortName": "ARRL 10",
+  "version": "0.1.2",
+  "description": "Work everyone on 10m, CW and phone: state or province from W/VE and Mexico, serial from DX; second full weekend of December",
+  "category": "contest",
+  "icon": "numeric-10-box",
+  "accentColor": "#00205B",
+  "api": 18,
+  "keywords": [
+    "contest",
+    "arrl",
+    "10",
+    "10m",
+    "10 meter",
+    "ten meter",
+    "cabrillo"
+  ],
+  "relevance": {
+    "dates": [
+      "2026-12-12",
+      "2027-12-11",
+      "2028-12-09"
+    ]
+  },
+  "hooks": [
+    "activity",
+    "adifFields",
+    "dataFile",
+    "export",
+    "lookup",
+    "ref:arrl-10",
+    "scoring"
+  ],
+  "domains": [
+    "supercheckhistory.com"
+  ],
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "@ham2k/lib-qson-cabrillo": "^1.2.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  },
+  "translations": {
+    "es": {
+      "name": "Concurso ARRL 10 Metros",
+      "description": "Trabaja a todos en 10 m, CW y fonía: estado o provincia desde W/VE y México, número de serie desde DX; segundo fin de semana completo de diciembre",
+      "keywords": [
+        "concurso",
+        "diez metros"
+      ]
+    }
+  }
+}

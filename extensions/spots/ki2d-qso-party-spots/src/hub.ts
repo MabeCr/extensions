@@ -12,7 +12,9 @@
 import { bandForFrequency, modeForFrequency } from "@ham2k/lib-operation-data"
 import { fmtFreq, parseFreq } from "@ham2k/lib-format-tools"
 import type { QsoPartyIdentity } from "@ham2k/qso-parties/identity"
-import type { Spot } from "@ham2k/extension-sdk"
+import type { Spot, SpotRef } from "@ham2k/extension-sdk"
+
+import { parkRefs, type HubParkEvent } from "./gapota.ts"
 
 export const HUB_BASE = 'http://qsopartyhub.com'
 
@@ -21,11 +23,14 @@ export const HUB_BASE = 'http://qsopartyhub.com'
 /// from is in `sourceInfo.source`.
 export const SPOT_SOURCE = 'qp'
 
-export function hubTableUrl(party: QsoPartyIdentity): string {
+/// A party's page or the park event's: both are named the same way.
+type HubPage = Pick<QsoPartyIdentity, 'hubTablePage' | 'hubSpotPage'>
+
+export function hubTableUrl(party: HubPage): string {
   return `${HUB_BASE}/${party.hubTablePage}-table.php`
 }
 
-export function hubSpotUrl(party: QsoPartyIdentity): string {
+export function hubSpotUrl(party: HubPage): string {
   return `${HUB_BASE}/${party.hubSpotPage}-spots.php`
 }
 
@@ -45,23 +50,33 @@ export function partyForCounty(code: string, parties: QsoPartyIdentity[]): QsoPa
   return bySuffix ?? parties[0]
 }
 
+/// One row of a hub page: TIME (UTC), SPOT (the call), FREQ, the place — QTH
+/// (a county code) on a party's page, PARK on Georgia State Parks on the
+/// Air's — COMMENT and POSTER.
+export interface HubRow {
+  timeInMillis: number
+  call: string
+  freq: number
+  place: string
+  comment: string
+  poster: string
+}
+
 /// The page carries `<table id=spots>` with a header row and then one row per
-/// spot: TIME (UTC), SPOT (the call), FREQ, QTH (the county code), COMMENT,
-/// POSTER. Cells may hold markup; only their text is read. [parties] are the
-/// ones whose page this is — one, or the several that share it.
+/// spot. Cells may hold markup; only their text is read.
 ///
 /// One row per station, the NEWEST: the hub keeps every spot ever posted for
 /// the weekend, and a mobile that has moved five times is five rows there
 /// and one station here.
-export function parseHubTable(html: string, parties: QsoPartyIdentity[]): Spot[] {
+export function readHubRows(html: string): HubRow[] {
   const table = html.match(/<table id=spots>(.*?)<\/table>/ms)?.[1] ?? ''
   const rows = table.match(/<tr[^>]*>.*?<\/tr>/gs) ?? []
   rows.shift()
 
-  const newest = new Map<string, Spot>()
+  const newest = new Map<string, HubRow>()
   for (const row of rows) {
     const cells = (row.match(/<td[^>]*>(.*?)<\/td>/gs) ?? []).map((cell) => cell.replace(/<[^>]*>/g, '').trim())
-    const [time, call, freqText, county, comment, poster] = cells
+    const [time, call, freqText, place, comment, poster] = cells
     if (!call) continue
     const freq = parseFreq(freqText ?? '')
     if (!freq) continue
@@ -71,28 +86,54 @@ export function parseHubTable(html: string, parties: QsoPartyIdentity[]): Spot[]
     const parsedTime = Date.parse(`${(time ?? '').replace(' ', 'T')}Z`)
     const timeInMillis = Number.isNaN(parsedTime) ? 0 : parsedTime
 
-    const party = county ? partyForCounty(county, parties) : parties[0]
-    const spot: Spot = {
-      their: { call: call.toUpperCase() },
+    const read: HubRow = {
+      timeInMillis,
+      call: call.toUpperCase(),
       freq,
-      band: bandForFrequency(freq),
-      mode: modeForFrequency(freq, { ituRegion: 2 }) || undefined,
-      refs: county ? [partyRef(party, county)] : [],
-      spot: {
-        timeInMillis,
-        source: SPOT_SOURCE,
-        label: `${party.short}: ${[county, comment].filter((x) => x).join(' • ')}`,
-        sourceInfo: {
-          source: 'QP Hub',
-          ...(comment ? { comments: comment } : {}),
-          ...(poster ? { spotter: poster.toUpperCase() } : {}),
-        },
-      },
+      place: place ?? '',
+      comment: comment ?? '',
+      poster: poster ?? '',
     }
-    const held = newest.get(spot.their.call)
-    if (!held || timeInMillis >= held.spot.timeInMillis) newest.set(spot.their.call, spot)
+    const held = newest.get(read.call)
+    if (!held || timeInMillis >= held.timeInMillis) newest.set(read.call, read)
   }
   return [...newest.values()]
+}
+
+/// A row as a spot, labelled `NEQP: MAWOR • comment`, carrying [refs].
+function hubSpot(row: HubRow, short: string, refs: SpotRef[]): Spot {
+  return {
+    their: { call: row.call },
+    freq: row.freq,
+    band: bandForFrequency(row.freq),
+    mode: modeForFrequency(row.freq, { ituRegion: 2 }) || undefined,
+    refs,
+    spot: {
+      timeInMillis: row.timeInMillis,
+      source: SPOT_SOURCE,
+      label: `${short}: ${[row.place, row.comment].filter((x) => x).join(' • ')}`,
+      sourceInfo: {
+        source: 'QP Hub',
+        ...(row.comment ? { comments: row.comment } : {}),
+        ...(row.poster ? { spotter: row.poster.toUpperCase() } : {}),
+      },
+    },
+  }
+}
+
+/// A party's page. [parties] are the ones whose page this is — one, or the
+/// several that share it.
+export function parseHubTable(html: string, parties: QsoPartyIdentity[]): Spot[] {
+  return readHubRows(html).map((row) => {
+    const party = row.place ? partyForCounty(row.place, parties) : parties[0]
+    return hubSpot(row, party.short, row.place ? [partyRef(party, row.place)] : [])
+  })
+}
+
+/// Georgia State Parks on the Air's page, whose place is a POTA park: each
+/// spot carries the park as POTA's own hunting ref.
+export function parseParkHubTable(html: string, event: HubParkEvent): Spot[] {
+  return readHubRows(html).map((row) => hubSpot(row, event.short, parkRefs(row.place)))
 }
 
 /// The ref a spot carries for the party, with the county in `location` —
@@ -107,22 +148,22 @@ export function partyRef(party: QsoPartyIdentity, county: string): { type: strin
 export interface HubSpotFields {
   call: string
   freq: number
-  /// Every county the operation is in; the first is the QTH field and the
-  /// rest go into the comment, which is where the hub's own county-line
-  /// posts put them.
-  counties: string[]
+  /// Every county the operation is in, or every listed park; the first is
+  /// the form's `county` field and the rest go into the comment, which is
+  /// where the hub's own county-line posts put them.
+  places: string[]
   comment?: string
   poster?: string
 }
 
 /// The form the hub's own page submits, urlencoded. `[via Ham2K]` is what
 /// app-polo appends, so a spot from either app reads the same on the hub.
-export function hubSpotBody({ call, freq, counties, comment, poster }: HubSpotFields): string {
+export function hubSpotBody({ call, freq, places, comment, poster }: HubSpotFields): string {
   const fields: Record<string, string> = {
     station: call,
     frequency: fmtFreq(freq) || '00',
-    county: counties[0] ?? '',
-    comment: [counties.length > 1 ? counties.join('/') : '', comment ?? '', '[via Ham2K]'].filter((x) => x).join(' '),
+    county: places[0] ?? '',
+    comment: [places.length > 1 ? places.join('/') : '', comment ?? '', '[via Ham2K]'].filter((x) => x).join(' '),
     poster: poster ?? '',
   }
   return Object.entries(fields)

@@ -13,5 +13,10 @@
   "dataFileDescription": "Database of all SOTA references",
   "summit": "summit",
   "summitsPlural": "summits",
-  "s2s": "S2S"
+  "s2s": "S2S",
+  "uploadActivation": "Upload activation to SOTA",
+  "uploadChases": "Upload chases to SOTA",
+  "uploadDescription": "Send summit activations and chases to the SOTA database.",
+  "uploadDestination": "SOTA database",
+  "uploadNeedsAccount": "Connect your SOTAWatch account in Settings → Accounts, Services & Data Sources to upload to SOTA."
 }

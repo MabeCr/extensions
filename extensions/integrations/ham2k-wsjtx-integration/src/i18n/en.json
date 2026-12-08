@@ -1,0 +1,9 @@
+{
+  "title": "WSJT-X",
+  "description": "Capture QSOs from WSJT-X broadcast over UDP",
+  "port": "UDP Port",
+  "address": "IP Address",
+  "addressDescription": "Empty when WSJT-X sends to this computer alone",
+  "howTo": "How To",
+  "help": "In WSJT-X, open **File → Settings → Reporting**, and in the **UDP Server** section set **UDP Server port number** to the UDP Port above and **UDP Server** to:\n\n- **`127.0.0.1`** when WSJT-X runs on this computer. Leave IP Address above empty.\n- **`${thisDevice}`**, this computer's address, when WSJT-X runs on another one. Leave IP Address above empty.\n- **A multicast address**, such as `239.239.0.2`, when other programs listen for WSJT-X too (JTAlert, GridTracker, another copy of this app), since only one of them hears what is sent to a single computer. Enter the same address in IP Address above. WSJT-X does not send to a broadcast address. Multicast is unreliable over Wi-Fi, which often drops it."
+}

@@ -13,8 +13,8 @@
     "pack": "npm run build && h2kext-pack build"
   },
   "devDependencies": {
-    "@ham2k/extension-sdk": "^1.13.0",
-    "@ham2k/extension-tools": "^1.13.0",
+    "@ham2k/extension-sdk": "^1.33.0",
+    "@ham2k/extension-tools": "^1.31.0",
     "esbuild": "^0.25.5"
   },
   "engines": {

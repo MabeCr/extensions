@@ -10,6 +10,7 @@
 // there was gone every time the app was relaunched.
 
 import { host } from "@ham2k/extension-sdk"
+import type { JSONValue } from "@ham2k/extension-sdk"
 
 import manifest from "../manifest.json" with { type: "json" }
 import { onForget } from "./memory.ts"
@@ -34,9 +35,22 @@ async function ownSettings(): Promise<Record<string, unknown> | undefined> {
   return extensions?.[`extension_${manifest.key}`] as Record<string, unknown> | undefined
 }
 
+/// The read under way, so that two asking at once read the settings once.
+let reading: Promise<Record<string, unknown> | undefined> | undefined
+onForget(() => {
+  reading = undefined
+})
+
 async function load(): Promise<{ favorites: string[]; mode: Mode; own: Record<string, unknown> }> {
   if (known) return known
-  const own = await ownSettings()
+  const pending = (reading ??= ownSettings())
+  let own: Record<string, unknown> | undefined
+  try {
+    own = await pending
+  } finally {
+    if (reading === pending) reading = undefined
+  }
+  if (known) return known
   const stored = own?.[KEY]
   known = {
     favorites: Array.isArray(stored) ? stored.filter((n): n is string => typeof n === "string") : [],
@@ -79,4 +93,11 @@ export async function setFavorite(name: string, on: boolean): Promise<string[]> 
     await host.setSettings({ [KEY]: next })
   }
   return next
+}
+
+/// Keeps something else in the group, and in the copy `keptSetting` answers from.
+export async function keepSetting(key: string, value: unknown): Promise<void> {
+  const loaded = await load()
+  known = { ...loaded, own: { ...loaded.own, [key]: value } }
+  await host.setSettings({ [key]: value as JSONValue })
 }

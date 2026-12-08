@@ -78,14 +78,31 @@ test("POTA's own credit verifies a hunt, and nothing else lifts it above worked"
   assert.equal(answer.lotw[0].level, 'worked', 'a LoTW confirmation says nothing about which park the station was in')
 })
 
-test('the summary counts parks hunted', async () => {
+// A park hunted in a contact is worked until POTA's own records say so:
+// counting it as confirmed tells the hunter a park is credited that POTA has
+// never seen, and leaves nothing for the hunted-parks import to add.
+test('the summary counts parks hunted, and those POTA confirmed', async () => {
+  const slots = [
+    { ref: 'US-1234', band: null, mode: null, level: 'worked' },
+    { ref: 'US-5678', band: null, mode: null, level: 'verified' },
+    { ref: 'US-9012', band: null, mode: null, level: 'worked' },
+    { ref: 'US-3456', band: null, mode: null, level: 'confirmed' },
+  ]
+  const tallies = (await extension.runHook('chasing', 'summarizeClaims', { holder: 'KI2D', slots })) as Record<string, Record<string, JSONValue>>
+  assert.equal(tallies.hunted.total, 4)
+  assert.equal(tallies.hunted.label, '4 Parks Hunted')
+  assert.equal(tallies.hunted.confirmed, 2)
+  assert.equal(tallies.hunted.summary, '2 confirmed')
+})
+
+// Spanish agrees in number: one park reads "1 confirmado", never "1 confirmados".
+test('one confirmed park reads in the singular', async () => {
   const slots = [
     { ref: 'US-1234', band: null, mode: null, level: 'worked' },
     { ref: 'US-5678', band: null, mode: null, level: 'verified' },
   ]
-  const tallies = (await extension.runHook('chasing', 'summarizeClaims', { holder: 'KI2D', slots })) as Record<string, Record<string, JSONValue>>
-  assert.equal(tallies.hunted.total, 2)
-  assert.equal(tallies.hunted.label, '2 Parks Hunted')
+  const tallies = (await extension.runHook('chasing', 'summarizeClaims', { holder: 'KI2D', slots }, { ctx: { locale: 'es' } })) as Record<string, Record<string, JSONValue>>
+  assert.equal(tallies.hunted.summary, '1 confirmado')
 })
 
 const HUNTED = [

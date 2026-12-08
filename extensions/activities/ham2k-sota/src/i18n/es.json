@@ -13,5 +13,10 @@
   "dataFileDescription": "Base de datos de todas las referencias SOTA",
   "summit": "cumbre",
   "summitsPlural": "cumbres",
-  "s2s": "S2S"
+  "s2s": "S2S",
+  "uploadActivation": "Subir la activación a SOTA",
+  "uploadChases": "Subir las cazas a SOTA",
+  "uploadDescription": "Envía las activaciones de cumbres y las cazas a la base de datos de SOTA.",
+  "uploadDestination": "Base de datos de SOTA",
+  "uploadNeedsAccount": "Conecta tu cuenta de SOTAWatch en Ajustes → Cuentas, Servicios y Fuentes de Datos para subir a SOTA."
 }

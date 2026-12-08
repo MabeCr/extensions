@@ -9,7 +9,7 @@
 import type { PanelSceneControl } from "@ham2k/extension-sdk"
 
 import type { Observer, Pass } from "./orbit.ts"
-import { footprintKm, subPoint } from "./orbit.ts"
+import { compass, footprintKm, lookAt, subPoint } from "./orbit.ts"
 import type { SkyColors } from "./sky.ts"
 import type { SatRec } from "./vendor/satellite.js/index.js"
 
@@ -44,7 +44,67 @@ export const faded = (color: string, alpha = "33"): string => (/^#[0-9a-f]{6}$/i
 export const MAP_UNDER_FAST = { grayline: false, divisions: "#00000000", graticule: "#00000000" }
 export const MAP_UNDER_FULL = { grayline: true }
 
-export function passMap(satrec: SatRec, observer: Observer, pass: Pass, now: number, colors: SkyColors, text: string, full = false): PanelSceneControl {
+/// A moment of the pass picked on the map, by a tap on its track or a mouse pointer resting there: when the satellite is over
+/// that spot, and where to look for it then.
+export interface TrackPoint {
+  at: number
+  lat: number
+  lon: number
+  elevation: number
+  azimuth: number
+}
+
+/// How far from the track a tap or a resting pointer may land and still pick it: about a finger's width at the map's own zoom.
+export const PICK_KM = 400
+const PICK_STEP_MS = 5_000
+const EARTH_KM = 6371
+
+const kmBetween = (a: LatLon, b: LatLon): number => {
+  const r = Math.PI / 180
+  const dLat = (b.lat - a.lat) * r
+  const dLon = (b.lon - a.lon) * r
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2
+  return 2 * EARTH_KM * Math.asin(Math.min(1, Math.sqrt(h)))
+}
+
+/// The moment of the pass whose point under the satellite is nearest `place`, or null when none is within `PICK_KM`.
+export function pickOnTrack(satrec: SatRec, observer: Observer, pass: Pass, place: LatLon, reach = PICK_KM): TrackPoint | null {
+  let best: { at: number; km: number; point: LatLon } | null = null
+  for (let t = pass.aos; t <= pass.los; t += PICK_STEP_MS) {
+    const p = subPoint(satrec, t)
+    if (!p) continue
+    const km = kmBetween(p, place)
+    if (!best || km < best.km) best = { at: t, km, point: p }
+  }
+  if (!best || best.km > reach) return null
+  const look = lookAt(satrec, observer, best.at)
+  if (!look) return null
+  return { at: best.at, lat: +best.point.lat.toFixed(3), lon: +best.point.lon.toFixed(3), elevation: look.elevation, azimuth: look.azimuth }
+}
+
+/// The line under the map for a picked moment: `02:31:15Z  El 34°  Az 120° ESE`, the time in the page's own clock.
+export const pickedText = (p: TrackPoint, time: string): string =>
+  `${time}  El ${Math.max(0, Math.round(p.elevation))}°  Az ${Math.round(p.azimuth) % 360}° ${compass(p.azimuth)}`
+
+/// What the line under the map says until a moment is picked: a mouse can rest on the track where the app speaks API 28.
+export const pickHint = (dwell: boolean): string => (dwell ? "Tap or point at the track for its time and elevation" : "Tap the track for its time and elevation")
+
+/// The map's own event, heard for a tap on it and, where the app has it, a pointer resting on it.
+export const MAP_EVENT = "mapAt"
+/// How long the pointer rests before the map says where, in milliseconds.
+export const DWELL_MS = 500
+
+export interface MapOptions {
+  /// Draw the state lines, the grid and the night shading too.
+  full?: boolean
+  /// Ask the app for a pointer resting on the map (API 28).
+  dwell?: boolean
+  /// The moment picked, marked on the track.
+  picked?: TrackPoint | null
+}
+
+export function passMap(satrec: SatRec, observer: Observer, pass: Pass, now: number, colors: SkyColors, text: string, options: MapOptions | boolean = {}): PanelSceneControl {
+  const { full = false, dwell = false, picked = null } = typeof options === "boolean" ? { full: options } : options
   const during = groundTrack(satrec, pass.aos, pass.los)
   // The dashed track is how the satellite gets to the pass: from where it is now, so that its dot is the line's start, to
   // where the pass begins, as far back as it reaches. Under way, or after, there is none; and none runs on past the pass.
@@ -64,6 +124,7 @@ export function passMap(satrec: SatRec, observer: Observer, pass: Pass, now: num
     ...(during.length ? [{ id: "rise", ...during[0], fill: colors.rise, style: "end" }, { id: "set", ...during[during.length - 1], fill: colors.set, style: "end" }] : []),
     { id: "home", ...home, style: "home" },
     ...(here ? [{ id: "sat", lat: +here.lat.toFixed(3), lon: +here.lon.toFixed(3), style: "sat" }] : []),
+    ...(picked ? [{ id: "picked", lat: picked.lat, lon: picked.lon, style: "picked" }] : []),
   ]
   const circles = here ? [{ id: "footprint", at: "sat", km: Math.round(footprintKm(here.altKm)), color: colors.path, fill: faded(colors.path), width: 1.5 }] : []
 
@@ -71,6 +132,8 @@ export function passMap(satrec: SatRec, observer: Observer, pass: Pass, now: num
     id: "passMap",
     kind: "map",
     label: "Where the pass goes over the Earth",
+    event: MAP_EVENT,
+    ...(dwell ? { dwell: DWELL_MS } : {}),
     projection: "mercator",
     home,
     zoom: { min: 0, max: 8, initial: MAP_ZOOM },
@@ -81,6 +144,7 @@ export function passMap(satrec: SatRec, observer: Observer, pass: Pass, now: num
       end: { color: "#000000", width: 1, radius: 5 },
       home: { fill: text, color: "#000000", width: 1, radius: 5 },
       sat: { fill: "#FFFFFF", color: colors.path, width: 3, radius: 7 },
+      picked: { fill: colors.path, color: "#FFFFFF", width: 2, radius: 6 },
     },
     markers,
     lines,

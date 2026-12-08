@@ -33,13 +33,13 @@ interface LayoutNode {
   column?: LayoutNode[]
   wrap?: LayoutNode[]
   grid?: LayoutNode[]
-  width?: number
-  height?: number
-  padding?: unknown
   span?: [number, number]
   unit?: [number, number]
   columns?: number
   scene?: boolean
+  width?: number
+  height?: number
+  padding?: unknown
 }
 export interface SceneLike {
   values?: Record<string, number>
@@ -113,7 +113,9 @@ export function violations(scene: SceneLike): string[] {
         if (scene.layout.columns !== undefined && across > scene.layout.columns) out.push(`a grid child spans ${across} columns of ${scene.layout.columns}`)
         if (across > 256 || down > 256) out.push(`a grid child spans ${across} by ${down}, at most 256`)
         slots += across * down
-        if (child.width !== undefined || child.height !== undefined || child.padding !== undefined) out.push("a grid child takes no width, height or padding")
+        // The app gives a grid's child its slots, and refuses one that also names a width, height or padding.
+        const named = (["width", "height", "padding"] as const).filter((k) => child[k] !== undefined)
+        if (named.length) out.push(`a grid child takes ${named.join(", ")}: ${child.row ? "row" : child.column ? "column" : child.control ?? "node"}`)
       }
       if (slots > 16_384) out.push(`${slots} slots in a grid, at most 16,384`)
     }

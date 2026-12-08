@@ -14,7 +14,7 @@ import { exportTypeDefinition } from "@ham2k/extension-sdk"
 import { qsonToCabrillo } from "@ham2k/lib-qson-cabrillo"
 import { rulesNotes, withRules } from "@ham2k/lib-contest-rules"
 import { cabrilloClub, cabrilloOperators, clubField } from "@ham2k/lib-contest-station"
-import { adifForExport, contestScorer, defineExtension, exportFilename, host, startMillisOf } from "@ham2k/extension-sdk"
+import { adifForExport, defineExtension, exportFilename, host, startMillisOf } from "@ham2k/extension-sdk"
 import type {
   ActivitySuggestion,
   DataFileDefinition,
@@ -22,9 +22,11 @@ import type {
   ExportOptionsRequest,
   ExportRequest,
   ExportResult,
+  AnnotatedCallInfo,
   HookContext,
   JSONValue,
   LoggingControlDescriptor,
+  LookupResult,
   Ref,
   RefLink,
   SuggestArgs,
@@ -33,10 +35,11 @@ import type {
 import { tFor } from "./i18n.ts"
 import { MODES, nearestMode, nextContestDate, relevanceFor } from "./schedule.ts"
 import type { SSMode } from "./schedule.ts"
-import { SSScorer, TYPE, contestTitle } from "./scorer.ts"
+import { contestTitle, scoringHook } from "./scorer.ts"
+import { TYPE } from "./type.ts"
 import { ALL_SECTIONS } from "./sections.ts"
 import { normalizeSection, preferredSections, stateForSection } from "./exchange.ts"
-import { HISTORY_STEMS, loadHistory, parseHistory, removeHistory, suggestedExchange } from "./history.ts"
+import { HISTORY_FILES, historyLookup, loadHistory, parseHistory, removeHistory, suggestedExchange } from "./history.ts"
 import {
   CHECK_PATTERN,
   ENTRY_CLASSES,
@@ -278,10 +281,10 @@ const ActivityHook = {
 
     const t = tFor(ctx)
     const their = (args.qso?.their as Record<string, JSONValue>) ?? {}
-    // The check and section this station sent before, written in as a guess:
+    // The precedence, check and section this station sent before, written in as a guess:
     // the core fills a field with it only while the field is empty or still
     // holds an earlier guess, so what the operator copies always stands.
-    const { check: historyCheck, section: historySection } = await suggestedExchange(ctx, args.operation, args.qso, opRef.mode)
+    const { precedence: historyPrecedence, check: historyCheck, section: historySection } = await suggestedExchange(ctx, args.operation, args.qso, opRef.mode)
     const preferred = preferredSections(their)
     const serialChars = await ourSerialChars(ctx, args.operation)
     // What we send after the serial, as it goes out on the air: precedence,
@@ -323,8 +326,9 @@ const ActivityHook = {
       // "4A20ENY" fills all four: a letter ends the serial, a valid
       // precedence and two check digits each move on by themselves.
       //
-      // No guesses for their serial or precedence: there is nothing to go on
-      // for a number or an entry class another station is about to send.
+      // No guess for their serial: there is nothing to go on for a number
+      // another station is about to send. Their precedence is offered as they
+      // sent it before, there to be typed over.
       {
         ...control('theirSerial', 'theirSerialLabel', 20),
         group: 'their',
@@ -342,6 +346,7 @@ const ActivityHook = {
           uppercase: true,
           pattern: PRECEDENCE_PATTERN,
           autoadvanceWhen: PRECEDENCE_PATTERN,
+          ...(historyPrecedence ? { suggestedValue: historyPrecedence } : {}),
         },
       },
       {
@@ -411,7 +416,10 @@ const ActivityHook = {
     if (state && state !== str(their.state)) patch.their = { ...(patch.their as Record<string, JSONValue> | undefined), state }
     // And their ARRL Section itself, where ADIF's ARRL_SECT reads it: nothing
     // else in a Sweepstakes log carries it, the contest's own files included.
-    if (section && section !== their.arrlSection) patch.their = { ...(patch.their as Record<string, JSONValue> | undefined), arrlSection: section }
+    // It follows the section field, prefilled or typed. An exchange with no
+    // section, or one that is none, saves an empty one: stored, it keeps the
+    // ADIF from falling back to the lookup's guess, a section never received.
+    if (decided && their.arrlSection !== section) patch.their = { ...(patch.their as Record<string, JSONValue> | undefined), arrlSection: section }
     // A stored copy of ours doesn't follow the serial: an edit clears it
     // rather than leave the row showing a number the exports don't carry.
     const our = args.qso.our as Record<string, JSONValue> | undefined
@@ -600,18 +608,27 @@ const ExportHook = {
   },
 }
 
-/// N1MM's call history file for one weekend, by the stem its updates share.
-/// Kept a week: the contributor updates it around each running, and a stale
-/// copy only costs a suggestion.
+const LookupHook = {
+  async lookupCall(
+    { callInfo, operation }: { callInfo: AnnotatedCallInfo; qso: Record<string, JSONValue>; operation: Record<string, JSONValue> },
+    _ctx: HookContext,
+  ): Promise<LookupResult> {
+    return historyLookup(callInfo.call ?? '', operation)
+  },
+}
+
+/// Super Check History's call history file for one weekend. Kept a week: the
+/// site rebuilds its files twice a week, and a stale copy only costs a
+/// suggestion.
 function historyDataFile(mode: SSMode): DataFileDefinition {
   return {
-    key: `${manifest.key}-${HISTORY_STEMS[mode].toLowerCase()}`,
+    key: `${manifest.key}-${HISTORY_FILES[mode].stem.toLowerCase()}`,
     name: (_args: Record<string, never>, ctx: HookContext) => {
       const t = tFor(ctx)
       return t('historyFileName', { mode: t(`mode_${mode}`) })
     },
     description: (_args: Record<string, never>, ctx: HookContext) => tFor(ctx)('historyFileDescription'),
-    url: `n1mm-history:${HISTORY_STEMS[mode]}`,
+    url: HISTORY_FILES[mode].url,
     maxAgeInDays: 7,
     fetchType: 'raw',
     category: 'ss',
@@ -628,12 +645,16 @@ defineExtension({
       const file = historyDataFile(mode)
       registerHook('dataFile', { hook: file, key: file.key })
     }
+    // The section each station sent before, for an operation running the
+    // contest: below every other source (the log's own history sits at -1),
+    // so it fills only what none of them answered.
+    registerHook('lookup', { hook: LookupHook, key: manifest.key, priority: -2 })
     registerHook('activity', { hook: ActivityHook, key: manifest.key })
     registerHook(`ref:${TYPE}`, { hook: RefHandler, key: manifest.key })
     registerHook('adifFields', { hook: AdifFieldsHook, key: manifest.key })
     registerHook('export', { hook: ExportHook, key: manifest.key })
     registerHook('scoring', {
-      hook: contestScorer(SSScorer, { scope: { refTypes: [TYPE] } }),
+      hook: scoringHook(),
       key: manifest.key,
     })
   },

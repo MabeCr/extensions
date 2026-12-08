@@ -9,6 +9,8 @@
 import { PARTY_IDENTITIES } from "@ham2k/qso-parties/identities"
 import type { QsoPartyIdentity } from "@ham2k/qso-parties/identity"
 
+import type { HubParkEvent } from "./gapota.ts"
+
 /// How long before a period opens its feeds are read, and how long after it
 /// closes. Before, so that a station setting up on Saturday morning sees who
 /// is already on the road; after, because the feeds keep the last hour's
@@ -22,5 +24,13 @@ export const CLOSES_AFTER_MILLIS = 2 * 60 * 60 * 1000
 export function activeParties(now: number, parties: QsoPartyIdentity[] = PARTY_IDENTITIES): QsoPartyIdentity[] {
   return parties.filter((party) =>
     party.periods.some((p) => p.startMillis - OPENS_BEFORE_MILLIS <= now && now <= p.endMillis + CLOSES_AFTER_MILLIS),
+  )
+}
+
+/// The park events whose hub page is worth reading at [now], by the same
+/// window as a party's.
+export function activeParkEvents(now: number, events: HubParkEvent[]): HubParkEvent[] {
+  return events.filter((event) =>
+    event.periods.some((p) => p.startMillis - OPENS_BEFORE_MILLIS <= now && now <= p.endMillis + CLOSES_AFTER_MILLIS),
   )
 }

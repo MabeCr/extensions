@@ -17,12 +17,12 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present && node --experimental-strip-types --test 'extensions/*.test.ts'",
-    "typecheck": "tsc --noEmit && npm run typecheck --workspaces --if-present",
+    "test": "node scripts/check-install.mjs && npm run test --workspaces --if-present && node --experimental-strip-types --test 'extensions/*.test.ts'",
+    "typecheck": "node scripts/check-install.mjs && tsc --noEmit && npm run typecheck --workspaces --if-present",
     "pack": "npm run pack --workspaces --if-present"
   },
   "devDependencies": {
-    "@ham2k/extension-tools": "^1.25.0",
+    "@ham2k/extension-tools": "^1.31.0",
     "@types/node": "^24.13.3",
     "esbuild": "^0.25.12",
     "typescript": "^5.8.0"

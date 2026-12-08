@@ -1,0 +1,51 @@
+{
+  "key": "ham2k-n1mm-integration",
+  "name": "N1MM Logger+",
+  "shortName": "N1MM+",
+  "version": "0.1.0",
+  "api": 32,
+  "description": "Integrate with N1MM over UDP. Listen to QSOs, radio control and other messages",
+  "category": "integration",
+  "icon": "lan-connect",
+  "keywords": [
+    "n1mm",
+    "n1mm logger+",
+    "contest",
+    "udp",
+    "listen",
+    "network"
+  ],
+  "hooks": [
+    "integration"
+  ],
+  "protocols": {
+    "n1mm": [
+      "listen"
+    ]
+  },
+  "requiresCapture": true,
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  },
+  "translations": {
+    "es": {
+      "name": "N1MM Logger+",
+      "description": "Integración con N1MM por UDP. Escucha QSOs, control de radio y otros mensajes",
+      "keywords": [
+        "n1mm",
+        "n1mm logger+",
+        "concurso",
+        "udp",
+        "escuchar",
+        "red"
+      ]
+    }
+  }
+}

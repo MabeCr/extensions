@@ -2,7 +2,7 @@
   "key": "ham2k-r1-vhf-tests",
   "name": "IARU R1 VHF Contests",
   "shortName": "IARU R1 VHF",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "IARU Region 1's VHF/UHF/microwave contest family",
   "category": "contest",
   "icon": "flag-checkered",

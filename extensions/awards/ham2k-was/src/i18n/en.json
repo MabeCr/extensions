@@ -1,5 +1,6 @@
 {
   "oneState": "1 State",
   "manyStates": "{{formatted}} States",
-  "confirmed": "{{formatted}} confirmed"
+  "oneConfirmed": "1 confirmed",
+  "manyConfirmed": "{{formatted}} confirmed"
 }

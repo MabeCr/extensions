@@ -23,24 +23,27 @@ webhooks, and HamAlert's alerts.
 
 ## What is here
 
-119 extensions, grouped by the manifest's own `category`:
+123 extensions, grouped by the manifest's own `category`:
 
 | directory | manifest `category` | n | of which |
 |---|---|--:|---|
 | `extensions/activities/` | `activity` | 21 | 18 ported built-ins, 3 new programs |
-| `extensions/contests/` | `contest` | 72 | 14 ported built-ins, 4 new contests, 49 QSO party events, 5 park events |
+| `extensions/contests/` | `contest` | 74 | 14 ported built-ins, 6 new contests, 49 QSO party events, 5 park events |
 | `extensions/awards/` | `award` | 2 | 2 new award checklists |
 | `extensions/lookups/` | `lookup` | 8 | 5 ported built-ins, 2 offline callsign sets, Partial Calls |
 | `extensions/spots/` | `spots` | 7 | 1 ported built-in, 6 new spotting sources |
-| `extensions/dashboard/` | `dashboard` | 9 | 1 ported built-in, 2 new panels, 3 SVG reference panels, 3 panels by km4be |
-| **total** | | **119** | **39 ported, 77 new, 3 SVG reference panels** |
+| `extensions/dashboard/` | `dashboard` | 10 | 1 ported built-in, 3 new panels, 3 SVG reference panels, 3 panels by km4be |
+| `extensions/integrations/` | `integration` | 2 | 1 new integration, Logbook of the World uploads |
+| **total** | | **123** | **39 ported, 81 new, 3 SVG reference panels** |
 
-The 39 are the app's own extensions, ported one for one. The 77 are new:
-three activity programs, four contests and events the app has never shipped
+The 39 are the app's own extensions, ported one for one. The 81 are new:
+three activity programs, six contests and events the app has never shipped
 separately, five state-park
 events, six spotting sources, two award programs, Worked All States and
 DXCC checklists, two offline callsign sets, Partial Calls, a rate chart, a
-band map and three dashboard panels written in this fork by km4be (fuzzy callsign search, spot maps and satellite passes):
+band map, a contest map, Logbook of the World uploads and three dashboard
+panels written in this fork by km4be (fuzzy callsign search, spot maps and
+satellite passes):
 
 - **`ham2k-hota`** — [History on the Air](https://cqhota.app), historic sites
   over 200 years old, written for the catalog from cqhota.app's own
@@ -100,7 +103,8 @@ band map and three dashboard panels written in this fork by km4be (fuzzy callsig
   multi-park operator into one entry per park. Each file cites the rules
   document and sections it implements; re-read those when a new season is
   published, and move the dates in `src/event.ts` (`src/index.ts` for
-  Wisconsin) together with the manifest's `relevance.dates`.
+  Wisconsin) together with the manifest's `relevance.dates` — and, for
+  Georgia, `ki2d-qso-party-spots`' `src/gapota.ts`.
 
   All five are played through POTA: the parks are the POTA refs already being
   logged, so only Ohio, whose sponsor exchanges a three-letter park identifier,
@@ -118,6 +122,29 @@ band map and three dashboard panels written in this fork by km4be (fuzzy callsig
   only the manifest's `relevance.dates` need moving each year, and a test
   checks them against the schedule.
 
+- **`ham2k-arrl-160`** — the [ARRL 160-Meter Contest](https://www.arrl.org/160-meter),
+  which the app has never had, written for the catalog from the ARRL's
+  [rules](https://www.arrl.org/160-meter) (v1.2b). Its ref type, `arrl-160`, is
+  new and permanent in the same way as HOTA's. W/VE stations, which here
+  include Alaska, Hawaii and every US possession, send their section and DX
+  stations only a report; the sections multiply, and for a W/VE entrant DXCC
+  entities do too. The section is suggested from
+  [Super Check History](https://supercheckhistory.com/)'s call history file as
+  Sweepstakes' is, from Sweepstakes' own section
+  tables, duplicated. A DX station's empty exchange is written `DX`
+  in the Cabrillo log, as N1MM writes it: the ARRL publishes no template.
+
+- **`ham2k-arrl-10`** — the [ARRL 10-Meter Contest](https://www.arrl.org/10-meter),
+  likewise new, from the ARRL's [rules](https://www.arrl.org/10-meter) (v2.0)
+  and multiplier lists (contests.arrl.org/contestmultipliers.php). Its ref
+  type, `arrl-10`, is new and permanent. What a station sends follows its
+  call — a state or province from the US (Alaska and Hawaii included), Canada
+  and Mexico, a serial from DX, an ITU region from a `/MM` — and so does the
+  field the operator copies it into; our own serial counts itself. Stations
+  and multipliers count once per mode, and only 36 of the 48 hours score, as
+  Sweepstakes counts its 24. Locations are suggested from
+  [Super Check History](https://supercheckhistory.com/)'s call history file.
+
 - **`ki2d-ssb-sprint`** — the [North American SSB Sprint](https://ssbsprint.com),
   four hours on 20, 40 and 80m, written for the catalog from the sponsor's
   [rules](https://ssbsprint.com/rules/) and
@@ -125,7 +152,7 @@ band map and three dashboard panels written in this fork by km4be (fuzzy callsig
   so it side-loads from its `.h2kext`. Its ref type, `ssb-sprint`, is new and
   permanent in the same way as HOTA's. The exchange is a serial, a name and a
   location; the name and location are suggested from what the station sent
-  earlier in the operation, then N1MM's `SPRINTSSB` call history, then what it
+  earlier in the operation, then Super Check History's Sprint file, then what it
   sent in an earlier Sprint, NAQP or Phone Weekly Test, and the callsign
   lookup — the lookup ahead of an earlier contest for the location. Multipliers count once per contest, not
   per band, and "North America" is CQ WW's plus KH6, so the multiplier list is
@@ -200,7 +227,11 @@ band map and three dashboard panels written in this fork by km4be (fuzzy callsig
   does both inside its `qp` extension; here neither can live in a per-event
   extension, because `fetchSpots` is handed no operation and fifty events each
   polling the feeds would be a hundred requests a cycle. It knows every party
-  through `@ham2k/qso-parties/identities` — see **Layout**.
+  through `@ham2k/qso-parties/identities` — see **Layout**. The Hub also carries
+  Georgia State Parks on the Air, whose page names a POTA park where a
+  party's names a county; that event is not a party, so its weekend and
+  parks are copied from `ham2k-gaspota` into `src/gapota.ts`, and a test
+  holds the copy to the original. Move both when a new season is published.
 - **`ki2d-aprs-spotting`** turns a self-spot into an APRS-IS position beacon
   naming the frequency and what is being activated. During a QSO party the
   beacon carries the party's own token (`NEWE 14.250 MAWOR`), which is what
@@ -255,7 +286,9 @@ band map and three dashboard panels written in this fork by km4be (fuzzy callsig
 - **`ham2k-cluster-spots`** reads the one telnet connection the app holds to
   the node picked in Settings › DX Cluster (extension API 10), and turns every
   `DX de` line the node sends into a spot on the board, under the spot
-  `source` `cluster`. It posts the other way too: self-spots, and spots of
+  `source` `cluster` — all but the Reverse Beacon Network's (a spotter ending
+  in `-#`) when the operator ticks *Ignore RBN spots* in its settings panel,
+  a filter of its own that leaves the node's skimmer setting alone. It posts the other way too: self-spots, and spots of
   stations worked, go to that one node, which forwards each to the rest of the
   network. A posted spot's comment names every activity, contests first (`NYQP
   SUL/DEL - POTA US-1234`), because a reader's 80-column line shows only the
@@ -305,6 +338,24 @@ band map and three dashboard panels written in this fork by km4be (fuzzy callsig
   arranged by the app's grid (ranked, by source or by match, each call
   optionally explained), and a tap sets the call with `host.updateDraft`;
   the line and the panel share one search per keystroke.
+
+- **`ham2k-lotw`** pushes contacts to ARRL's
+  [Logbook of the World](https://lotw.arrl.org) from Exports, signed with the
+  operator's TQSL certificates: up to three in one account, one per
+  callsign, each offered as a destination for its own call (extension API
+  32: the `certificate` account field, whose key the app keeps, and
+  `host.sign`; a binary `host.fetch` body with `redirect: "error"`). Written
+  by Robert Jackson, N1RWJ, as his LoTW upload preview, and ported here. It
+  compresses with [fflate](https://github.com/101arrowz/fflate), whose
+  licence ships in its `assets/`.
+
+- **`ham2k-n1mm-integration`** and **`ham2k-wsjtx-integration`** listen for
+  N1MM Logger+ and WSJT-X on the local network and hand the contacts they
+  log to the app's captured QSOs (extension API 32: a listener integration,
+  `host.protocols` and `host.captures`). N1MM's edits and deletes follow a
+  contact by N1MM's own id, into the log too. Each keys a contact as the
+  app's own listener for that program did, before these took its place, so
+  they follow the contacts it captured too.
 
 The SVG reference panels carry `ki2d-` keys and install from a file.
 See [dashboard development](extensions/dashboard/README.md) for building and
@@ -360,6 +411,14 @@ and not which app edition is asking. They cascade: `stable` is visible to
 everyone, `bleeding` only to somebody who went looking. Publishing without
 saying publishes to `stable`.
 
+**`api` rises only with a new minor version** (0.3.x → 0.4.0). The catalog
+offers each app the newest release it can run, which holds only while `api`
+never goes down as versions go up, so it refuses a release whose `api`
+differs from the newest version in its minor line, is lower than an earlier
+version's, or is higher than a later one's. The old line can still take a
+patch for the apps that speak only its level. A level HaLo has not released
+yet is taken on `unstable` and `bleeding` only, until a Next build ships it.
+
 ## Layout
 
 - `packages/*` — shared libraries several extensions use.
@@ -407,15 +466,16 @@ saying publishes to `stable`.
     in the order each first did, then `@OWNER` when the operation's `ownerCall`
     (extension API 21) names a station owner who is not one of them.
     `clubField` is the setup form's Club, seeded from the operator's profile,
-    and `cabrilloClub` the CLUB line it writes. Used by the fifteen contests
+    and `cabrilloClub` the CLUB line it writes. Used by the seventeen contests
     that write a Cabrillo log and by `lib-qso-party`.
   - `@ham2k/lib-contest-summary` — how a contest summary breaks its score down.
     `bandBreakdown` writes the band lines, each with its QSOs, points and
     multipliers (a whole-contest multiplier counted on the band where it was
     first worked), longest wavelength first; `counted` makes a count agree
     with its number in the operator's language; `sectionsChecklist` is the
-    ARRL/RAC section grid Sweepstakes and both Field Days show. Used by every
-    contest with a scorer and by `lib-qso-party`.
+    ARRL/RAC section grid Sweepstakes, the ARRL 160 and both Field Days show.
+    Used by every contest with a scorer but the ARRL 10, which has one band,
+    and by `lib-qso-party`.
   - `@ham2k/lib-contest-exchange` — a contest's received exchange at save
     time. `stampedExchange` is what `processQsoBeforeSave` returns for every
     contest that guesses an exchange (CQ WW, IARU HF, ARRL VHF, CWT, NAQP,
@@ -457,12 +517,19 @@ saying publishes to `stable`.
 - `extensions/<category>/<key>` — one directory per published extension, grouped
   by the manifest's own `category`. The directory names a group and the manifest
   names one extension, so they differ by a plural: `activity` lives in
-  `activities/`, `contest` in `contests/`, `lookup` in `lookups/`, and `spots`
-  and `dashboard` name themselves. Those are the app's own source tree's
+  `activities/`, `contest` in `contests/`, `lookup` in `lookups/`,
+  `integration` in `integrations/`, and `spots` and `dashboard` name
+  themselves. Those are the app's own source tree's
   spellings, so a built-in ported here lands in the directory it came from.
   `bundles.test.ts` holds each manifest to the directory it sits in.
 - `extensions/bundles.test.ts` — builds, packs and loads every extension. It
-  belongs to no workspace, so the root `npm test` names it directly.
+  belongs to no workspace, so the root `npm test` names it directly. A
+  directory holding only gitignored output (`build/`, `node_modules/`, a
+  packed `.h2kext`) is no extension, and it skips it.
+- `scripts/check-install.mjs` — the first step of the root `npm test` and
+  `npm run typecheck`: stops them with "Run `npm ci`" when `node_modules` does
+  not hold what `package-lock.json` names, or its workspace links point into
+  another checkout.
 - `scripts/convert-parties.mjs` — the party generator.
 - `scripts/generate-event-extensions.mjs` — the event generator: one extension
   per party, from that party's own module. See **Adding an event**.
@@ -504,8 +571,9 @@ alerts); what every contest does, like a Cabrillo export, goes unsaid. Five rule
 everywhere, and `bundles.test.ts` enforces each:
 
 - **The directory is the category and the key.** `activity` lives in
-  `activities/`, `contest` in `contests/`, `lookup` in `lookups/`, and `spots`
-  and `dashboard` name themselves; the directory's own name is the manifest
+  `activities/`, `contest` in `contests/`, `lookup` in `lookups/`,
+  `integration` in `integrations/`, and `spots` and `dashboard` name
+  themselves; the directory's own name is the manifest
   `key`. The tree IS the categorisation, so nothing else would say a misfiled
   extension is misfiled.
 - **`manifest.hooks` is what the code registers.** The panel and the catalog read
@@ -538,6 +606,7 @@ What each category actually is, with the worked example to read first:
 | `lookup` | `lookup`, or `recentContextLookup` for one that only reads what the app already has; plus `account` for a service with a login, `dataFile` for one with a downloadable list, `settingsPanel`, `command`, `callNotes` | `lookups/ham2k-call-history` (one hook), `lookups/ham2k-qrz` (an account and a network service) |
 | `spots` | `spots`, plus `account` where the service wants a login, and `cluster` for one reading the DX cluster's lines as they arrive | `spots/ham2k-parksnpeaks`, or `spots/ham2k-cluster-spots` for the cluster |
 | `dashboard` | `panel` — a pane the operator adds to a dock, with per-pane config the host persists | `dashboard/ham2k-custom-text` |
+| `integration` | `integration` — the operation's contacts carried somewhere as they are logged, edited and deleted, switched on per operation in its Integrations dialog; or `transfer`, contacts pushed to a service from Exports; plus `account` for a service with a login | `integrations/ki2d-clublog-livestream`, or `integrations/ham2k-lotw` for a push |
 
 Then: `npm install` (a new workspace has to reach the root lock), `npm test`,
 `npm run typecheck`, `npm run build`, `npm run pack`. `sharedDependencies` is
@@ -790,6 +859,13 @@ file they mean — `./params.ts`, not `./params.js`.
 `npm run pack` passes `--force-name`, which is what a `ham2k-` key needs; see
 below.
 
+An extension that bundles a library needing esbuild settings beyond the
+preset keeps them in its own `build-options.mjs`, as a default export that
+`build.mjs` spreads into `buildExtension`. `bundles.test.ts` reads the same
+file, so it tests the bundle that is published. `integrations/ham2k-lotw`'s
+runtime tests load the bundle too: they import its `build.mjs`, which builds
+and exports the `outDir` it wrote, and read the bundle from there.
+
 ## Bundle sizes, and why they are what they are
 
 Measured on 2026-09-08, against extension SDK 0.2.0, unminified, through the
@@ -891,7 +967,10 @@ floor is raised.
 
 ## License
 
-MIT — see [LICENSE.md](LICENSE.md). The app and the SDK are MPL-2.0; this repo
-is deliberately the looser of the two, so that an event's own club can take
-what is here and publish under its own name without inheriting a copyleft
-obligation from us.
+MIT — see [LICENSE.md](LICENSE.md) — apart from the six `ki2d-` dashboard
+panels (`ki2d-band-map`, `ki2d-contest-map`, `ki2d-radio-panel`,
+`ki2d-rate-chart`, `ki2d-solar-panel` and `ki2d-weather-panel`), which are
+MPL-2.0, as each one's `package.json` and source headers say. The app and the
+SDK are MPL-2.0; the rest of this repo is deliberately the looser of the two,
+so that an event's own club can take what is here and publish under its own
+name without inheriting a copyleft obligation from us.

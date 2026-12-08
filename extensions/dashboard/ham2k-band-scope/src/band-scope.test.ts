@@ -103,12 +103,22 @@ test("the scope is all the pane shows: its settings are behind the gear, with no
   ).getPanels({}, context)
   assert.deepEqual(
     descriptor.form!.map((field) => ("key" in field ? field.key : "title" in field ? field.title : field.type)),
-    // The view and the spots up front; what the scope draws and asks of the radio folded under a heading.
-    ["display", "spots", "notes", "age", "spotLevel", "plan", "Band Scope Settings", "floor", "average", "fps", "rows", "waterfallRef", "speed"],
+    // The radio, the view and the spots up front; what the scope draws and asks of the radio folded under a heading.
+    ["radio", "scope", "display", "spots", "notes", "age", "spotLevel", "plan", "Band Scope Settings", "floor", "average", "fps", "rows", "waterfallRef", "speed"],
   )
+  // One list names the radio being logged on and every radio of the station, in the app's words. A
+  // settings row shows a field's description and never its chosen value, so each says what is
+  // chosen now: fixed, it would say the same under every choice.
+  const field = (key: string) =>
+    descriptor.form!.find((f) => "key" in f && f.key === key) as { options?: unknown; none?: string; description?: string; descriptionOff?: string }
+  assert.equal(field("radio").options, "$core.radioChoices")
+  assert.equal(field("radio").description, "Follow the VFO of ${value}")
+  assert.deepEqual([field("scope").options, field("scope").none, field("scope").description], ["$core.scopes", "The selected radio", "${value}"])
+  assert.deepEqual([field("notes").description, field("notes").descriptionOff], ["Show spot annotations (enter as QRM!)", "Don't show spot annotations"])
   // Each select's default must be one of its choices, or the form opens on a blank.
   for (const field of descriptor.form!) {
-    if (field.type === "field" && field.fieldType === "select") {
+    // A system list is the app's to fill: the radio field's `A` is its first choice.
+    if (field.type === "field" && field.fieldType === "select" && typeof field.options !== "string") {
       assert.ok(Array.isArray(field.options) && field.options.some((option) => option.value === field.value), `${field.key} opens on a choice`)
       assert.deepEqual(settingsFrom({ [field.key]: field.value }), settingsFrom({}), `${field.key}'s default is the panel's own`)
     }
@@ -124,6 +134,56 @@ test("the form values a pane holds draw its scope, brought into range, with blan
   assert.deepEqual(settingsFrom({ speed: "radio" }), settingsFrom({}), "the radio's own speed leaves the radio alone")
   // The waterfall reference lowers the waterfall's baseline: higher brightens, as a radio's REF does.
   assert.deepEqual([drawn({}).waterfallFloor, drawn({ waterfallRef: "6" }).waterfallFloor, drawn({ waterfallRef: 99 }).waterfallFloor], [5, -1, -25])
+})
+
+// readRadio's own spellings: none for set A's, "B" for set B's, an id for one radio.
+test("the pane shows the radio its form picks: set A's, set B's, or one of the station's by id", async () => {
+  const asked: (string | undefined)[] = []
+  const hook = createBandScope({
+    ...fakeHost(
+      () => [],
+      () => radio(),
+    ),
+    readRadio: async (id?: string) => {
+      asked.push(id)
+      // The app's answer for a radio that is not there: one with every field empty, not null.
+      return id === "-" || id === "B" ? ({ id: null } as unknown as PanelRadioState) : radio()
+    },
+  })
+  const named: (string | undefined)[] = []
+  const configs: PanelRenderArgs["config"][] = [{}, { radio: "A" }, { radio: "B" }, { radio: "ft891" }, { radio: "" }]
+  for (const config of configs) {
+    const content = await hook.render(args("picked", config), context)
+    const scope = (content as { scene: PanelScene }).scene.controls!.find((c) => c.id.endsWith("spectrum")) as { radio?: string }
+    named.push(scope.radio)
+  }
+  assert.deepEqual(asked, [undefined, undefined, "B", "ft891", "-"])
+  // Set B's with no SO2R, or a radio picked and since removed: an unnamed scope would draw set A's.
+  assert.deepEqual(named, ["k4", "k4", "B", "k4", "-"])
+})
+
+// Drawn through an SDR or a Flex, the pane reads, sets and draws that scope; through the radio's own,
+// its speed and levels would be another scope's, and a two-receiver radio would draw both through one.
+test("a pane drawn through another scope reads, sets and draws that scope, for the radio alone", async (t) => {
+  const radios = dualRadios()
+  const host = fakeHost(
+    () => radios,
+    () => radios[0],
+  )
+  const reads = t.mock.method(host, "readRadio", async () => radios[0])
+  const lists = t.mock.method(host, "listRadios", async () => radios)
+  const writes = t.mock.method(host, "setRadioSpectrum", async () => ({ accepted: true, state: radios[0] }))
+  const hook = createBandScope(host)
+  const content = await hook.render(args("through", { scope: "flex/scope:follow", speed: "mid" }), context)
+  assert.deepEqual(reads.mock.calls[0].arguments, [undefined, { scope: "flex/scope:follow" }])
+  assert.equal(lists.mock.callCount(), 0, "one receiver: the scope follows one dial")
+  assert.deepEqual(
+    writes.mock.calls.map((call) => call.arguments[0]),
+    [{ id: "k4", selection: "k4", scope: "flex/scope:follow", speed: "mid" }],
+  )
+  const scopes = (content as { scene: PanelScene }).scene.controls!.filter((c) => c.id.endsWith("spectrum")) as { radio?: string; scope?: string }[]
+  assert.deepEqual(scopes, [{ ...scopes[0], radio: "k4", scope: "flex/scope:follow" }])
+  assert.equal(settingsFrom({ scope: "" }).scope, undefined, "the form's None is the radio's own scope")
 })
 
 function dualRadios(deviceId = "k4-device", mainId = "k4", subId = "k4/sub"): [PanelRadioState, PanelRadioState] {

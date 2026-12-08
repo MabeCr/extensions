@@ -19,7 +19,7 @@ import { readFile, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { createContext, runInContext } from "node:vm"
 
 import { build } from "esbuild"
@@ -176,6 +176,7 @@ const DIRECTORY_FOR_CATEGORY: Record<string, string> = {
   award: "awards",
   contest: "contests",
   dashboard: "dashboard",
+  integration: "integrations",
   lookup: "lookups",
   spots: "spots",
 }
@@ -186,12 +187,21 @@ const DIRECTORY_FOR_CATEGORY: Record<string, string> = {
 /// `category`. Walked rather than listed — an extension added and never named
 /// here would be one nobody builds, which is the state this test exists to end,
 /// and a whole CATEGORY added and never named would hide a dozen at once.
+///
+/// A directory holding nothing but what a build leaves behind is not one: those
+/// are gitignored, so they outlive an extension that moved or was removed, and
+/// walking one would fail the gate on a leftover that exists on one machine
+/// only. Anything else in it — sources without a manifest, say — and it is
+/// walked, and fails.
 async function extensionDirs(): Promise<string[]> {
   const found: string[] = []
   for (const category of await readdir(extensionsDir, { withFileTypes: true })) {
     if (!category.isDirectory()) continue
     for (const entry of await readdir(join(extensionsDir, category.name), { withFileTypes: true })) {
-      if (entry.isDirectory()) found.push(`${category.name}/${entry.name}`)
+      if (!entry.isDirectory()) continue
+      const contents = await readdir(join(extensionsDir, category.name, entry.name))
+      if (contents.every(isBuildLeftover)) continue
+      found.push(`${category.name}/${entry.name}`)
     }
   }
   return found.sort()
@@ -218,7 +228,13 @@ test("every extension builds, packs and loads", async (t) => {
       // `ham2k-` key is allowed to pack at all.
       assert.deepEqual(validateManifest(manifest, { forceName: true }), [], `${name}'s manifest would not pack`)
 
-      const { outDir } = await buildExtension(build, { dir, logLevel: "silent" })
+      // An extension whose bundled code needs esbuild settings beyond the
+      // preset keeps them in `build-options.mjs`, which its own `build.mjs`
+      // reads too: without them here, this would test a bundle nobody ships.
+      const options = (await readdir(dir)).includes("build-options.mjs")
+        ? (await import(pathToFileURL(join(dir, "build-options.mjs")).href)).default
+        : {}
+      const { outDir } = await buildExtension(build, { dir, logLevel: "silent", ...options })
       const bundle = await readFile(join(outDir, "index.js"), "utf8")
 
       // The sandbox evaluates a script and has no module loader, so a bundle
@@ -307,11 +323,12 @@ test("every extension builds, packs and loads", async (t) => {
 
       // Every hook inside the extension's own key namespace — its key, or a
       // `<key>-…` under it, which is the shape the kernel's own `bundleMayDefine`
-      // reasons about. A hook registered outside it is one the app attributes to
+      // reasons about, or `<key>_…`, the SDK's own form for a second hook in a
+      // category (several chasing programs, settings panels or accounts). A hook registered outside it is one the app attributes to
       // an extension that may not even be installed.
       for (const registration of registrations) {
         assert.ok(
-          registration.key === manifest.key || registration.key.startsWith(`${manifest.key}-`),
+          registration.key === manifest.key || registration.key.startsWith(`${manifest.key}-`) || registration.key.startsWith(`${manifest.key}_`),
           `${registration.category} registered under '${registration.key}', outside '${manifest.key}'`,
         )
       }
@@ -370,7 +387,10 @@ test("every extension builds, packs and loads", async (t) => {
         const panels: Record<string, unknown>[] = []
         for (const { hook } of panelRegistrations) {
           const getPanels = hook.getPanels as ((args: object, ctx: object) => Promise<Record<string, unknown>[]>) | undefined
-          panels.push(...(hook.kind === "simple" ? [hook] : getPanels ? await getPanels({}, { locale: "en" }) : [{}]))
+          // Counted with every app experiment on: a panel may wait on one (QRZ.com's on PUSH), and is
+          // held to these rules as it will be once that experiment ships.
+          const everyExperiment = Object.assign([] as string[], { includes: () => true })
+          panels.push(...(hook.kind === "simple" ? [hook] : getPanels ? await getPanels({}, { locale: "en", enabledExperiments: everyExperiment }) : [{}]))
         }
         assert.equal(panels.length, 1, `${name}'s settings are ${panels.length} panels, not one`)
         for (const panel of panels) {
@@ -381,6 +401,12 @@ test("every extension builds, packs and loads", async (t) => {
     })
   }
 })
+
+/// What `.gitignore` keeps out of an extension's directory: build output,
+/// installs and packed archives.
+function isBuildLeftover(name: string): boolean {
+  return ["build", "dist", "node_modules", ".DS_Store"].includes(name) || /\.(h2kext|tgz)$/.test(name)
+}
 
 async function tempDir(): Promise<string> {
   const { mkdtemp } = await import("node:fs/promises")

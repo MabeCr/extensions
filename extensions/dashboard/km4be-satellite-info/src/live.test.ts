@@ -16,6 +16,9 @@ import { loadExtension } from "./sdkGapTesting.ts"
 import { DEFAULT_SKY_COLORS, elevationText, headingText, liveSpot, satelliteIcon, skySvg, skyTrack, skyXY } from "./sky.ts"
 import type { SkyPoint } from "./sky.ts"
 
+/// A pass's page also asks for the contact being typed, for Now Logging; these tests are about its timing.
+const noLookup = (t: string[] | undefined): string[] | undefined => t?.filter((x) => x !== "lookup")
+
 const catalog = buildCatalog(parseList(LIST), parseElements(ELEMENTS), {})
 const ao7 = catalog.find((s) => s.name === "AO-7")!
 const noOrbit = catalog.find((s) => s.name === "CAS-4A")!
@@ -229,16 +232,16 @@ test("the Sky page is redrawn every two seconds while the satellite is overhead,
   await p.event(config, listAt, wanted!.id, "open")
 
   // Not yet up: the panel's own minute is enough.
-  assert.deepEqual((await p.render(config, best.aos - 5 * 60_000)).triggers, [])
+  assert.deepEqual(noLookup((await p.render(config, best.aos - 5 * 60_000)).triggers), [])
   const overhead = await p.render(config, mid)
-  assert.deepEqual(overhead.triggers, ["tick:2"])
+  assert.deepEqual(noLookup(overhead.triggers), ["tick:2"])
   assert.ok(overhead.scene.layers.some((l) => l.id === "elNow") && overhead.scene.layers.some((l) => l.id === "dnFreq"))
-  assert.deepEqual((await p.render({ ...config, countdown: true }, mid)).triggers, ["tick:1"])
-  assert.deepEqual((await p.render(config, best.los + 5 * 60_000)).triggers, [], "set again")
+  assert.deepEqual(noLookup((await p.render({ ...config, countdown: true }, mid)).triggers), ["tick:1"])
+  assert.deepEqual(noLookup((await p.render(config, best.los + 5 * 60_000)).triggers), [], "set again")
 
   // The list has nothing moving. (The Radio page is redrawn while the satellite is up too: see polish.test.ts.)
   await p.event(config, mid, "back", "back")
-  assert.deepEqual((await p.render(config, mid)).triggers, [])
+  assert.deepEqual(noLookup((await p.render(config, mid)).triggers), [])
 })
 
 test("a pass shorter than ten seconds is not a pass", () => {

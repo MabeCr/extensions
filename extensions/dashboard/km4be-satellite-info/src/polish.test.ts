@@ -16,6 +16,9 @@ import { findPasses, satrecFromOmm } from "./orbit.ts"
 import { datasetCalls } from "./datasetTesting.ts"
 import { loadExtension } from "./sdkGapTesting.ts"
 
+/// A pass's page also asks for the contact being typed, for Now Logging; these tests are about its timing.
+const noLookup = (t: string[] | undefined): string[] | undefined => t?.filter((x) => x !== "lookup")
+
 const ctx = { online: true }
 let panes = 0
 
@@ -170,17 +173,17 @@ test("the Radio page is redrawn every two seconds while the satellite is overhea
   await p.event(cfg, before, "tab_radio", "tab-radio")
   const waiting = await p.render(cfg, before)
   assert.equal(waiting.scene.strings.tab, "radio")
-  assert.deepEqual(waiting.triggers, [], "not up yet: the panel's own minute is enough")
+  assert.deepEqual(noLookup(waiting.triggers), [], "not up yet: the panel's own minute is enough")
   const overhead = await p.render(cfg, mid)
   assert.equal(overhead.scene.strings.tab, "radio")
-  assert.deepEqual(overhead.triggers, ["tick:2"])
+  assert.deepEqual(noLookup(overhead.triggers), ["tick:2"])
   // The figures for now are not the ones from a moment ago.
   const later = await p.render(cfg, mid + 120_000)
   assert.notEqual(later.scene.strings.radio5, overhead.scene.strings.radio5)
   // The Sky page is still redrawn faster with the countdown on, and the Radio page does not follow that.
-  assert.deepEqual((await p.render({ ...cfg, countdown: true }, mid)).triggers, ["tick:2"])
+  assert.deepEqual(noLookup((await p.render({ ...cfg, countdown: true }, mid)).triggers), ["tick:2"])
   await p.event(cfg, mid, "tab_sky", "tab-sky")
-  assert.deepEqual((await p.render({ ...cfg, countdown: true }, mid)).triggers, ["tick:1"])
+  assert.deepEqual(noLookup((await p.render({ ...cfg, countdown: true }, mid)).triggers), ["tick:1"])
 })
 
 test("the marks are icons in a column of their own, clear of the text and inside the pane", async () => {

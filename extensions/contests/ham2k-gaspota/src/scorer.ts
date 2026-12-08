@@ -1,7 +1,8 @@
 // Copyright ©️ 2026 Sebastian Delmont <sd@ham2k.com>
 // SPDX-License-Identifier: MIT
 //
-// Georgia State Parks on the Air scoring, from the "2026 GA-POTA Rules v.1.2".
+// Georgia State Parks on the Air scoring, from the "2027 GA-POTA Rules v.1.0",
+// which score as 2026's v.1.2 did.
 // The sponsor scores TWO entries by two formulas, and this computes both.
 //
 //   ACTIVATORS (§6.1.1): "Base Score = (number of parks activated) x (sum of the
