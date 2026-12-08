@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 
 import { activationZoneUrl, REFERENCE_REGEX, TRANSFORMS } from "./refFormatting.ts"
 import { suggestOperationTitleForSota } from "./titleSuggestion.ts"
-import { oauthErrorCode } from "./oauthErrors.ts"
+import { accessTokenExpired, oauthErrorCode } from "./oauthErrors.ts"
 
 // Mirrors the group-expansion logic in
 // `packages/halo_widgets/lib/src/ref_text_input.dart`'s
@@ -96,6 +96,20 @@ test("oauthErrorCode refuses anything that did not come from the provider", () =
   ]) {
     assert.equal(oauthErrorCode(body), null, `should not read as a rejection: ${body}`)
   }
+})
+
+// On web, SOTA refuses an expired access token without a CORS header, so
+// the browser reports only a failed fetch and the 403 that would trigger a
+// refresh is never seen: the token's own expiry is all that can.
+test("accessTokenExpired reads the token's own expiry, a minute early", () => {
+  const token = (payload: object) =>
+    `h.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.s`
+  const exp = 1_800_000_000
+  assert.equal(accessTokenExpired(token({ exp }), exp * 1000 - 120_000), false)
+  assert.equal(accessTokenExpired(token({ exp }), exp * 1000 - 30_000), true)
+  assert.equal(accessTokenExpired(token({ exp }), exp * 1000 + 1), true)
+  assert.equal(accessTokenExpired(token({ sub: "x" }), exp * 1000), false)
+  assert.equal(accessTokenExpired("not-a-jwt", exp * 1000), false)
 })
 
 test("activationZoneUrl turns a reference into SOTLAS's path for it", () => {

@@ -1,6 +1,6 @@
 {
   "name": "@ham2k/ext-ham2k-band-scope",
-  "version": "0.1.1",
+  "version": "0.3.0",
   "private": true,
   "description": "A radio's band scope, with the band plan and the spots on it",
   "author": "Sebastian Delmont <sd@ham2k.com>",

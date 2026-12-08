@@ -13,6 +13,8 @@ import type { AnnotatedCallInfo, CallInfoLookup, HookContext, JSONValue, LookupR
 // definition members follow the locale by being functions of ctx — see the
 // kernel's account getDefinition path.
 import { tFor } from "./i18n.ts"
+import { pull, push, SERVICE, suggestDestinations, suggestPushes } from "./logbook.ts"
+import { logbookSettingsPanel } from "./logbookSettings.ts"
 import {
   forgetNoPhoto,
   hasNoPhoto,
@@ -29,6 +31,18 @@ defineExtension({
   ...manifest,
   onActivation({ registerHook }) {
     registerHook('lookup', { hook: { lookupCall }, key: manifest.key, priority: 99 })
+    registerHook('settingsPanel', { key: manifest.key, hook: logbookSettingsPanel })
+    registerHook('transfer', {
+      key: manifest.key,
+      hook: {
+        label: 'QRZ.com Logbook',
+        services: [{ key: SERVICE, label: 'QRZ.com Logbook' }],
+        suggestDestinations,
+        suggestPushes,
+        push,
+        pull,
+      },
+    })
     registerHook('account', {
       key: manifest.key,
       hook: {

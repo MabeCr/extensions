@@ -10,7 +10,8 @@ import assert from "node:assert/strict"
 
 import type { QsoPartyIdentity } from "@ham2k/qso-parties/identity"
 
-import { hubSpotBody, hubSpotUrl, hubTableUrl, parseHubTable, partyForCounty } from "./hub.ts"
+import { GAPOTA } from "./gapota.ts"
+import { hubSpotBody, hubSpotUrl, hubTableUrl, parseHubTable, parseParkHubTable, partyForCounty } from "./hub.ts"
 import { activeParties, OPENS_BEFORE_MILLIS } from "./parties.ts"
 import { parseTrackerFeed, trackerUrl } from "./tracker.ts"
 
@@ -141,7 +142,7 @@ test("a party the hub lists under one name and takes spots under another is read
 })
 
 test("a self-spot is the hub's own form, county line and Ham2K tag in the comment", () => {
-  const body = hubSpotBody({ call: 'KI2D/OP1', freq: 14250, counties: ['MAWOR', 'MAMID'], comment: 'QRV', poster: 'KI2D' })
+  const body = hubSpotBody({ call: 'KI2D/OP1', freq: 14250, places: ['MAWOR', 'MAMID'], comment: 'QRV', poster: 'KI2D' })
   const fields = Object.fromEntries(new URLSearchParams(body))
   assert.deepEqual(fields, {
     station: 'KI2D/OP1',
@@ -151,9 +152,34 @@ test("a self-spot is the hub's own form, county line and Ham2K tag in the commen
     poster: 'KI2D',
   })
   // A single county goes in its field alone; the comment does not repeat it.
-  const single = Object.fromEntries(new URLSearchParams(hubSpotBody({ call: 'KI2D', freq: 7235, counties: ['MAWOR'] })))
+  const single = Object.fromEntries(new URLSearchParams(hubSpotBody({ call: 'KI2D', freq: 7235, places: ['MAWOR'] })))
   assert.equal(single.comment, '[via Ham2K]')
   assert.equal(single.poster, '')
+})
+
+test("Georgia State Parks on the Air's page names a park, and its spots carry it as POTA's", () => {
+  const page = `<table id=spots><tr><th>TIME (UTC)</th><th>SPOT</th><th>FREQ</th><th>PARK</th><th>COMMENT</th><th>POSTER</th></tr>
+<tr><td>2027-04-17 13:02:00</td><td>W4ABC</td><td>14.062</td><td>US-2165</td><td>CW</td><td>W4ABC</td></tr>
+<tr><td>2027-04-17 14:10:00</td><td>W4ABC</td><td>7.285</td><td>US-2170</td><td></td><td>K4XYZ</td></tr>
+<tr><td>2027-04-17 14:12:00</td><td>N4DEF</td><td>14.285</td><td></td><td>in Vogel</td><td>N4DEF</td></tr>
+</table>`
+  const spots = parseParkHubTable(page, GAPOTA)
+  assert.deepEqual(spots.map((s) => s.their.call).sort(), ['N4DEF', 'W4ABC'])
+
+  // The park moved with the activator; the newest row is the station.
+  const moved = spots.find((s) => s.their.call === 'W4ABC')!
+  assert.deepEqual(moved.refs, [{ type: 'pota', ref: 'US-2170' }])
+  assert.equal(moved.freq, 7285)
+  assert.equal(moved.spot.label, 'GAPOTA: US-2170')
+  assert.equal(moved.spot.sourceInfo?.spotter, 'K4XYZ')
+
+  // No park in the field is a spot with no park, not a dropped one.
+  const unplaced = spots.find((s) => s.their.call === 'N4DEF')!
+  assert.deepEqual(unplaced.refs, [])
+  assert.equal(unplaced.spot.label, 'GAPOTA: in Vogel')
+
+  assert.equal(hubTableUrl(GAPOTA), 'http://qsopartyhub.com/gapota-table.php')
+  assert.equal(hubSpotUrl(GAPOTA), 'http://qsopartyhub.com/gapota-spots.php')
 })
 
 // -------------------------------------------------------------- the tracker

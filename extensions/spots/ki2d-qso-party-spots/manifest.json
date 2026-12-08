@@ -2,9 +2,9 @@
   "key": "ki2d-qso-party-spots",
   "name": "KI2D’s QSO Party Spots",
   "shortName": "QP Spots",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "api": 4,
-  "description": "Spots from the QSO Party Hub and the QSO Party APRS Tracker during a state QSO party, and self-spots to the Hub",
+  "description": "Spots from the QSO Party Hub and the QSO Party APRS Tracker during a State QSO Party or other supported events, and self-spots to the Hub",
   "category": "spots",
   "icon": "star-box",
   "accentColor": "#1F4FA0",
@@ -16,7 +16,9 @@
     "qsopartyhub",
     "mobile tracker",
     "county",
-    "counties"
+    "counties",
+    "gapota",
+    "georgia state parks"
   ],
   "relevance": {
     "countries": [
@@ -44,13 +46,15 @@
   "translations": {
     "es": {
       "name": "Spots de QSO Parties de KI2D",
-      "description": "Spots del QSO Party Hub y del QSO Party APRS Tracker durante un QSO party estatal, y auto-spots al Hub",
+      "description": "Spots del QSO Party Hub y del QSO Party APRS Tracker durante un QSO party estatal u otros eventos compatibles, y auto-spots al Hub",
       "keywords": [
         "spots",
         "spotting",
         "qso party",
         "condado",
-        "condados"
+        "condados",
+        "gapota",
+        "parques estatales de georgia"
       ]
     }
   }

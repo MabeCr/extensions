@@ -42,6 +42,6 @@
   "overtimeMany": "**{{count}} contactos después de las 24 horas** no cuentan",
   "offTimes": "**Pausas:** {{list}}",
   "offTimesNone": "**Pausas:** ninguna todavía (30 minutos o más sin contactos)",
-  "historyFileName": "Historial de N1MM: SS {{mode}}",
-  "historyFileDescription": "El check y la sección que cada estación envió en Sweepstakes anteriores, del archivo de historial de N1MM Logger+, sugeridos al registrar. Registra lo que copies."
+  "historyFileName": "Super Check History: SS {{mode}}",
+  "historyFileDescription": "La precedencia, el check y la sección que cada estación envió en Sweepstakes anteriores, del archivo de historial de Super Check History (supercheckhistory.com), sugeridos al registrar. Registra lo que copies."
 }

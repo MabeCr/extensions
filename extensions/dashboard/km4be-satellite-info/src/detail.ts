@@ -9,13 +9,13 @@ import type { Room } from "./wrap.ts"
 import type { PanelSceneControl, PanelSceneLayer } from "@ham2k/extension-sdk"
 
 import type { Satellite } from "./data.ts"
-import { compass, findPasses, lookAt, satrecFromOmm } from "./orbit.ts"
+import { compass, lookAt, satrecFromOmm, wholePass } from "./orbit.ts"
 import type { Observer, Pass } from "./orbit.ts"
 import { clock, countdown } from "./passes.ts"
 import { liveDoppler, RADIO_LINES, radioLines, shiftText } from "./radio.ts"
 import type { LiveShift } from "./radio.ts"
 import { placeLabels } from "./labels.ts"
-import { passMap } from "./map.ts"
+import { passMap, pickedText, pickHint, pickOnTrack } from "./map.ts"
 import type { Box, Disc } from "./labels.ts"
 import { arrowSpot, compassLayers, DEFAULT_SKY_COLORS, DOT_RADIUS, ELEVATION_BOX, elevationText, HEADING_BOX, headingText, liveSpot, READOUT_BOXES, satelliteLayer, SCRUB_BOX, SKY_SIZE, skySvg, skyTrack, skyXY } from "./sky.ts"
 import { buildScrub, hideWhileScrubbing } from "./scrub.ts"
@@ -51,6 +51,8 @@ export interface DetailModel {
   scrub: Scrub | null
   /// The pass on a map of the world, on the Map tab; absent on the others, or with no orbit.
   map?: PanelSceneControl
+  /// The line under the map: the moment picked on the track, or how to pick one.
+  mapPick?: string
   /// Doppler tracking, as the page shows it; absent where the panel has not looked.
   tracking?: TrackingView
   /// The sky plot, with the compass letters, the times of rise, peak and set, and, while it is
@@ -165,12 +167,11 @@ export function themeOf(colors: Record<string, string> | undefined): Theme {
   }
 }
 
-/// A pass that was already under way when the list was worked out begins there, not where
-/// the satellite really rose. Looking back a half hour finds the real edges.
+/// A pass that was already under way when the list was worked out begins there, not where the satellite really rose: one of
+/// IO-117's, an hour long, may have begun long before. Walking back finds the real rise and the real peak.
 export function completePass(satellite: Satellite, observer: Observer, pass: Pass, now: number): Pass {
   if (!satellite.omm || pass.aos > now) return pass
-  const found = findPasses(satrecFromOmm(satellite.omm), observer, now - 30 * 60_000, 1, 0)
-  return found.find((p) => Math.abs(p.los - pass.los) < 120_000) ?? pass
+  return wholePass(satrecFromOmm(satellite.omm), observer, pass)
 }
 
 const deg = (n: number): string => `${Math.round(n)}°`
@@ -178,6 +179,23 @@ const deg = (n: number): string => `${Math.round(n)}°`
 const satelliteOf = (track: ReturnType<typeof skyTrack>, pass: Pass, colors: SkyColors, now: number, here?: SkyLook): { satellite?: PanelSceneLayer } => {
   const spot = liveSpot(track, pass, now, here)
   return spot ? { satellite: satelliteLayer(spot, colors) } : {}
+}
+
+/// The Map tab's map, with the moment picked on it marked and said under it.
+function mapOf(
+  satrec: NonNullable<ReturnType<typeof satrecFromOmm>>,
+  observer: Observer,
+  pass: Pass,
+  now: number,
+  theme: Theme,
+  utc: boolean,
+  options: { mapFull?: boolean; mapDwell?: boolean; mapAt?: { lat: number; lon: number } | null },
+): { map: PanelSceneControl; mapPick: string } {
+  const picked = options.mapAt ? pickOnTrack(satrec, observer, pass, options.mapAt) : null
+  return {
+    map: passMap(satrec, observer, pass, now, theme.sky, theme.text, { full: options.mapFull === true, dwell: options.mapDwell === true, picked }),
+    mapPick: picked ? pickedText(picked, clock(picked.at, pass.aos, utc, true)) : pickHint(options.mapDwell === true),
+  }
 }
 
 export function buildDetail(
@@ -189,7 +207,17 @@ export function buildDetail(
   tab: Tab,
   theme: Theme = DEFAULT_THEME,
   status: string[] = ["", ""],
-  options: { countdown?: boolean; compact?: boolean; pane?: { width: number; height: number }; skyPercent?: number; mapFull?: boolean } = {},
+  options: {
+    countdown?: boolean
+    compact?: boolean
+    pane?: { width: number; height: number }
+    skyPercent?: number
+    mapFull?: boolean
+    /// The app hears a pointer resting on the map (API 28).
+    mapDwell?: boolean
+    /// Where the operator tapped or rested on the map, to find the moment of the pass under it.
+    mapAt?: { lat: number; lon: number } | null
+  } = {},
 ): DetailModel {
   const pass = completePass(satellite, observer, listed, now)
   const at = (t: number) => clock(t, pass.aos, utc)
@@ -225,7 +253,7 @@ export function buildDetail(
     ...(options.pane ? { pane: options.pane } : {}),
     ...(options.skyPercent !== undefined ? { skyPercent: options.skyPercent } : {}),
     scrub,
-    ...(tab === "map" && satrec ? { map: passMap(satrec, observer, pass, now, theme.sky, theme.text, options.mapFull === true) } : {}),
+    ...(tab === "map" && satrec ? mapOf(satrec, observer, pass, now, theme, utc, options) : {}),
     sky: {
       // The plot holds still; the satellite moving across it is a layer of its own, which live.ts moves between draws.
       svg: skySvg(track, pass, theme.sky),

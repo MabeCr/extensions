@@ -43,7 +43,7 @@ import manifest from "../manifest.json" with { type: "json" }
 
 const DAY_MILLIS = 24 * 60 * 60 * 1000
 
-/// `Georgia State Parks on the Air 2026`. The year is the one the dates name,
+/// `Georgia State Parks on the Air 2027`. The year is the one the dates name,
 /// not the year the label is rendered in: an operation run in April would
 /// otherwise be relabelled the moment the calendar turned.
 const LABEL = `${NAME} ${new Date(START_MILLIS).getUTCFullYear()}`
@@ -59,7 +59,7 @@ function fmtUtcDate(millis: number): string {
   return `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`
 }
 
-/// `2026-04-18 12:00Z`. Written out rather than localized: these are the
+/// `2027-04-17 12:00Z`. Written out rather than localized: these are the
 /// sponsor's UTC hours, and an operator checking them against the rules wants
 /// them in the rules' own form.
 function fmtUtcDay(millis: number): string {
@@ -183,7 +183,7 @@ const AdifFieldsHook = {
 const PARK_ADIF = `${TYPE}-adif`
 const SEPARATOR = ':'
 
-/// `W1RCP@US-2195-20260418.adi` — §7.2.1's own example: "a filename formatted as
+/// `W1RCP@US-2195-20270418.adi` — §7.2.1's own example: "a filename formatted as
 /// for POTA: CALL@US-PARK_ID-DATE". The slash of a portable callsign becomes a
 /// dash.
 function parkFilename(operation: Record<string, JSONValue>, qsos: Record<string, JSONValue>[], park: string): string {

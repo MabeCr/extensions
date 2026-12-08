@@ -1,0 +1,9 @@
+{
+  "title": "N1MM Logger+",
+  "description": "Capture QSOs from N1MM+ broadcast over UDP",
+  "port": "UDP Port",
+  "address": "IP Address",
+  "addressDescription": "Empty when N1MM sends to this computer alone",
+  "howTo": "How To",
+  "help": "In N1MM Logger+, open **Config → Configure Ports, Mode Control… → Broadcast Data**, check **Contacts**, and set its address, with the UDP Port above after a colon:\n\n- **`127.0.0.1:12060`** when N1MM runs on this computer. Leave IP Address above empty.\n- **`${thisDevice}:12060`**, this computer's address, when N1MM runs on another one. Leave IP Address above empty.\n- **A broadcast or multicast address** when other programs listen for N1MM too, since only one of them hears what is sent to a single computer: a broadcast address ends in 255, such as `192.168.1.255:12060` on a network whose addresses start with 192.168.1, and a multicast address is like `239.255.12.60:12060`. Enter the same address in IP Address above, without the port. Broadcast and multicast are unreliable over Wi-Fi, which often drops them."
+}

@@ -2,7 +2,7 @@
   "key": "ki2d-phone-weekly-test",
   "name": "KI2D’s Phone Weekly Test",
   "shortName": "Phone Weekly Test",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "A weekly half hour of SSB, Wednesdays at 0230 UTC (Tuesday evening in North America): name and location, NAQP-style, on 160 through 15m. Formerly the Phone Fray",
   "category": "contest",
   "icon": "account-voice",

@@ -1,0 +1,9 @@
+{
+  "title": "WSJT-X",
+  "description": "Captura QSOs de la transmisión UDP de WSJT-X",
+  "port": "Puerto UDP",
+  "address": "Dirección IP",
+  "addressDescription": "Vacía cuando WSJT-X envía solo a esta computadora",
+  "howTo": "Cómo configurarlo",
+  "help": "En WSJT-X, abre **File → Settings → Reporting**, y en la sección **UDP Server** pon en **UDP Server port number** el Puerto UDP de arriba y en **UDP Server**:\n\n- **`127.0.0.1`** cuando WSJT-X corre en esta computadora. Deja la Dirección IP de arriba vacía.\n- **`${thisDevice}`**, la dirección de esta computadora, cuando WSJT-X corre en otra. Deja la Dirección IP de arriba vacía.\n- **Una dirección multicast**, como `239.239.0.2`, cuando otros programas también escuchan a WSJT-X (JTAlert, GridTracker, otra copia de esta app), ya que solo uno de ellos recibe lo que se envía a una sola computadora. Ingresa la misma dirección en la Dirección IP de arriba. WSJT-X no envía a direcciones de broadcast. El multicast no es confiable por Wi-Fi, que a menudo lo descarta."
+}

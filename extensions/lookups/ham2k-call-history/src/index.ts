@@ -4,7 +4,7 @@
 import { defineExtension } from "@ham2k/extension-sdk"
 import type { AnnotatedCallInfo, HookContext, JSONValue, LookupResult } from "@ham2k/extension-sdk"
 
-import { buildCallHistoryTiers, mergeHistory } from "./buildCallHistoryLookup"
+import { buildCallHistoryTiers, mergeHistory } from "./buildCallHistoryLookup.ts"
 
 import manifest from "../manifest.json" with { type: "json" }
 
@@ -45,9 +45,16 @@ defineExtension({
 })
 
 async function lookupCall(
-  { callInfo, qso }: { callInfo: AnnotatedCallInfo; qso: Record<string, JSONValue>; operation: Record<string, JSONValue> },
+  // `purpose` is the SDK's `LookupPurpose` (API 33), typed loosely so the
+  // extension keeps building against an SDK that predates it; an older app
+  // never sends one.
+  { callInfo, qso, purpose }: { callInfo: AnnotatedCallInfo; qso: Record<string, JSONValue>; operation: Record<string, JSONValue>; purpose?: string },
   ctx: HookContext,
 ): Promise<LookupResult> {
+  // The spots board asks about every spotted call, a few hundred at a time:
+  // a log read for each costs more than the place a past contact gives it,
+  // and dupes there are the scorers' to judge, not ours.
+  if (purpose === 'spots') return []
   const call = (callInfo.call || '').trim().toUpperCase()
   if (call.length < 3 || !ctx.getHistoryForCall) return []
 

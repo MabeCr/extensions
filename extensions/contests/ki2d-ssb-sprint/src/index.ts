@@ -8,7 +8,7 @@
 // Four hours, three bands, and an exchange of both calls, a serial, a name
 // and a location: "KA9FOX 122 BILL FL K4XS". Ours comes from the setup — the
 // serial counts itself — and theirs is three fields per QSO, the name and
-// location guessed from the log, N1MM's Sprint call history and the callsign
+// location guessed from the log, Super Check History's Sprint file and the callsign
 // lookup, in the order `suggestedExchange` gives.
 
 import { exportTypeDefinition } from "@ham2k/extension-sdk"
@@ -35,7 +35,7 @@ import type {
 import { tFor } from "./i18n.ts"
 import { OPERATOR_CLASSES, POWER_CLASSES, cabrilloCategories, contestRules } from "./entry.ts"
 import { type Exchange, TYPE, ourExchange, refOfType, serial, serialOf, str, suggestedExchange, theirExchange } from "./exchange.ts"
-import { HISTORY_STEM, firstName, loadHistory, parseHistory, removeHistory } from "./history.ts"
+import { HISTORY_URL, firstName, loadHistory, parseHistory, removeHistory } from "./history.ts"
 import { LOCATION_PATTERN, VALID_LOCATIONS, normalizeLocation } from "./locations.ts"
 import { type QsyHost, type QsySet, QsyWatcher, RECENT_MILLIS, previousContact, setOf } from "./qsy.ts"
 import { nextContestDate, relevanceFor } from "./schedule.ts"
@@ -528,13 +528,13 @@ const ExportHook = {
   },
 }
 
-/// N1MM's Sprint call history. Kept a week: the contributor updates it
-/// around each running, and a stale copy only costs a suggestion.
+/// Super Check History's call history file. Kept a week: the site rebuilds
+/// its files twice a week, and a stale copy only costs a suggestion.
 const HistoryDataFile: DataFileDefinition = {
   key: `${manifest.key}-history`,
   name: (_args: Record<string, never>, ctx: HookContext) => tFor(ctx)('historyFileName'),
   description: (_args: Record<string, never>, ctx: HookContext) => tFor(ctx)('historyFileDescription'),
-  url: `n1mm-history:${HISTORY_STEM}`,
+  url: HISTORY_URL,
   maxAgeInDays: 7,
   fetchType: 'raw',
   category: TYPE,

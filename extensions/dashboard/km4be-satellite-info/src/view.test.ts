@@ -12,6 +12,9 @@ import { forgetAll } from "./memory.ts"
 import { datasetCalls } from "./datasetTesting.ts"
 import { loadExtension } from "./sdkGapTesting.ts"
 
+/// A pass's page also asks for the contact being typed, for Now Logging; these tests are about its timing.
+const noLookup = (t: string[] | undefined): string[] | undefined => t?.filter((x) => x !== "lookup")
+
 const iso = (s: string) => Date.parse(s)
 
 test("a time can be shown to the second, rounded to the nearest, with the date when it is not today", () => {
@@ -135,7 +138,7 @@ test("the pass's page gives its times to the second, and the plot carries them t
   assert.equal(labels.length, 3)
   assert.match(labels[0].text!.literal, /^\d\d:\d\d:\d\dZ$/)
   assert.match(labels[1].text!.literal, /^\d+°$/)
-  assert.deepEqual(triggers, [])
+  assert.deepEqual(noLookup(triggers), [])
 })
 
 test("the plot keeps its size, and it is the text under it that gives way when the pane is short", async () => {
@@ -172,7 +175,7 @@ test("with the countdown on, each event shows its time to or since, and the page
   await openFirst(p, on, t0)
   const { scene, triggers } = await p.render(on, t0)
   for (const line of [scene.strings.time0, scene.strings.time1, scene.strings.time2]) assert.match(line, /[−+]\d+:\d\d(:\d\d)?$/, line)
-  assert.deepEqual(triggers, ["tick:1"])
+  assert.deepEqual(noLookup(triggers), ["tick:1"])
   // The first event of the day's first pass is still ahead; the countdown has the minus sign.
   assert.ok(scene.strings.time0.includes("−") || scene.strings.time0.includes("+"))
 
@@ -184,9 +187,9 @@ test("with the countdown on, each event shows its time to or since, and the page
 
   // Only the Sky page ticks: the Radio page and the list do not.
   await p.event(on, t0, "tab", "tab", { text: "radio" })
-  assert.deepEqual((await p.render(on, t0)).triggers, [])
+  assert.deepEqual(noLookup((await p.render(on, t0)).triggers), [])
   await p.event(on, t0, "back", "back")
-  assert.deepEqual((await p.render(on, t0)).triggers, [])
+  assert.deepEqual(noLookup((await p.render(on, t0)).triggers), [])
 })
 
 test("the sky chart's size is a setting: a share of the most the pane allows, from 40 to 100", async () => {
@@ -213,7 +216,9 @@ test("the back button and the tabs are drawn lower than they were, and the plot 
   await openFirst(p, cfg, t0)
   const column = (await p.render(cfg, t0)).scene.layout.column as Row[]
   const rows = column.filter((n) => n.row)
-  assert.equal(rows.length, 2)
+  // The back button and title, the tabs, and the Now Logging row.
+  assert.equal(rows.length, 3)
+  assert.deepEqual(rows[2].row!.filter((c) => c.control).map((c) => c.control), ["logPass"])
   for (const row of rows) assert.ok(row.height! >= 28 && row.height! <= 36, String(row.height))
   // The tabs are chips at their own height, which keeps their text in the middle; only the rows are held to a height.
   assert.deepEqual(rows[1].row!.filter((c) => c.control).map((c) => [c.control, c.height]), [["tab_sky", undefined], ["tab_map", undefined], ["tab_radio", undefined], ["tab_report", undefined], ["utc", undefined]])
@@ -303,7 +308,7 @@ test("the Radio page switches Doppler tracking on for its pass, which tunes the 
   const scene = on.scene as unknown as { values: Record<string, number>; strings: Record<string, string> }
   assert.equal(scene.values.track, 1)
   assert.match(scene.strings.trackLine, /^Doppler (ready for rise|tracking): ↓ 29\.4/)
-  assert.deepEqual(on.triggers, ["tick:2"], "the line is kept fresh while it tracks")
+  assert.deepEqual(noLookup(on.triggers), ["tick:2"], "the line is kept fresh while it tracks")
 
   await p.event(cfg, t0, "track", "track", { value: 0 })
   assert.equal(((await p.render(cfg, t0)).scene as unknown as { values: Record<string, number> }).values.track, 0)

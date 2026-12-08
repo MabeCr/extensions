@@ -15,7 +15,7 @@
 // which both views have, and the host's render after it draws the new view.
 
 import { defineExtension, host } from "@ham2k/extension-sdk"
-import type { HookContext, JSONValue, PanelContent, PanelDescriptor, PanelHook, PanelRenderArgs, PanelSceneEvent, PanelSceneEventResult } from "@ham2k/extension-sdk"
+import type { AssistantHook, HookContext, JSONValue, ObserveArgs, PanelContent, PanelDescriptor, PanelHook, PanelRenderArgs, PanelSceneEvent, PanelSceneEventResult } from "@ham2k/extension-sdk"
 
 import manifest from "../manifest.json" with { type: "json" }
 import { expireStatus, loadCatalog, loadStatus } from "./data.ts"
@@ -23,18 +23,21 @@ import { listFile, orbitsFile } from "./datasets.ts"
 import type { Satellite } from "./data.ts"
 import { buildDetail, themeOf } from "./detail.ts"
 import type { DetailModel, Tab } from "./detail.ts"
-import { loadFavorites, loadMode, saveMode, setFavorite } from "./favorites.ts"
+import { keepSetting, keptSetting, loadFavorites, loadMode, saveMode, setFavorite } from "./favorites.ts"
 import { findPlace } from "./location.ts"
 import type { Place } from "./location.ts"
 import { clock, minElevation, passCells, table, upcomingPasses } from "./passes.ts"
 import { cleanCall, cleanGrid, defaultCall, labelOf, loadSatNames, namesFor, problemWith, sendReport, summaryOf } from "./report.ts"
 import type { Report } from "./report.ts"
 import type { Cells, SatellitePass } from "./passes.ts"
-import { linksFor } from "./radio.ts"
+import { linksFor, statusPageFor } from "./radio.ts"
+import { DWELL_API, OPEN_URL_API, supports } from "./api.ts"
+import { MAP_EVENT } from "./map.ts"
 import { SCRUB_VALUE } from "./scrub.ts"
 import { DopplerTracker, uplinkOptions } from "./tracking.ts"
 import { RotatorTracker, rotatorOptions } from "./rotor.ts"
-import { ContactFiller, refsWith } from "./contact.ts"
+import { ContactFiller, draftKey, tagDetail, tagOf } from "./contact.ts"
+import type { LoggingTag } from "./contact.ts"
 import { liveFrame, liveTarget, stillMoving } from "./live.ts"
 import { AlertLine, alertSettingsFrom, alertsFor, loadAlertSettings, sameSettings, saveAlertSettings } from "./alerts.ts"
 import type { AlertSettings } from "./alerts.ts"
@@ -42,7 +45,7 @@ import { bandLabels, BandMarks } from "./bandscope.ts"
 import type { LiveTarget } from "./live.ts"
 import { completePass } from "./detail.ts"
 import { skyTrack } from "./sky.ts"
-import { satrecFromOmm } from "./orbit.ts"
+import { findPasses, satrecFromOmm } from "./orbit.ts"
 import type { TrackingView } from "./tracking.ts"
 import { PREVIEW_SVG } from "./preview.ts"
 import { roomOf } from "./wrap.ts"
@@ -53,6 +56,7 @@ import { statusFor, statusHours, statusLines } from "./status.ts"
 import type { Kind, StatusRow } from "./status.ts"
 import {
   MAX_ROWS,
+  STATUS_PAGE,
   buildDetailScene,
   buildReportScene,
   buildScene,
@@ -105,7 +109,7 @@ interface PaneState {
   scroll: number
   utc: boolean
   /// The pass the detail view shows: its satellite and when it ends.
-  detail?: { name: string; los: number; tab: Tab }
+  detail?: { name: string; los: number; tab: Tab; mapAt?: { lat: number; lon: number } | null }
 }
 
 /// Doppler tracking: one for the whole extension, since there is one logging radio. It runs on a timer of its own, once a
@@ -208,21 +212,123 @@ async function syncAlerts(args: PanelRenderArgs): Promise<void> {
   await saveAlertSettings(settings).catch(() => undefined)
 }
 
-/// Putting the satellite on the contacts of a pass (contact.ts).
-const filler = new ContactFiller()
+/// The pass being logged, worked out again from its orbit once it has gone from the list of passes to come.
+function loggedPass(ready: Ready, name: string, los: number, now: number): SatellitePass | undefined {
+  const tag = filler.current(now)
+  if (!tag || !filler.isFilling(name, los)) return undefined
+  const satellite = ready.satellites.find((s) => s.name === name)
+  if (!satellite?.omm) return undefined
+  const hours = Math.max(1, (tag.los - tag.aos) / 3_600_000 + 1)
+  const found = findPasses(satrecFromOmm(satellite.omm), ready.place, tag.aos - 30 * 60_000, hours, 0).find((p) => Math.abs(p.los - los) < 120_000)
+  return found ? { ...found, satellite } : undefined
+}
 
-/// The draft contact, given the satellite when it does not have it yet. Answers whether it was changed.
-async function fillDraft(args: PanelRenderArgs, now: number): Promise<boolean> {
-  const ref = filler.refAt(now)
-  if (!ref || !args.qso) return false
-  const refs = refsWith((args.qso as { refs?: unknown }).refs, ref)
-  if (!refs) return false
+/// Now Logging: the satellite, its uplink and its mode on each new contact of a pass (contact.ts). The assistant below does it
+/// whatever the app shows; the panel does it too, for the contact being typed when it is switched on, and in place of an
+/// assistant the operator has switched off.
+const filler = new ContactFiller()
+/// Whether the assistant has been called since the runtime started: if not, it is switched off, and the panel fills in for it.
+let assistantSeen = false
+const LOGGING_KEY = "nowLogging"
+const LOGGING_FYI = "now-logging"
+
+/// Tags the draft `qso`, when it is a new contact of the pass being logged. Answers whether it was changed. While Doppler
+/// tracking has the logging radio, the frequency and mode are left to it: a contact's frequency moves the radio, and the
+/// radio is on the downlink.
+async function logDraft(qso: Record<string, unknown> | undefined, qsoCount: number | undefined, operationUuid: string | undefined, now: number): Promise<boolean> {
+  const key = draftKey(qso, qsoCount)
+  const patch = filler.patchAt(now, qso, key, operationUuid, !tracker.active)
+  if (!patch) return false
+  const fields = Object.keys(patch).map((k) => (k === "refs" ? "satellite" : k === "freq" ? "frequency" : k)).join(", ")
   try {
-    const { accepted } = await host.updateDraft({ refs: refs as unknown as JSONValue }, typeof args.operation?.uuid === "string" ? { operationUuid: args.operation.uuid } : {})
+    const { accepted } = await host.updateDraft(patch as unknown as Parameters<typeof host.updateDraft>[0], operationUuid ? { operationUuid } : {})
+    if (accepted) filler.tagged(key)
+    lastShort = accepted ? `tagged ${clock(now, now, true, true)}` : "the app did not take it"
+    lastTagging = accepted
+      ? `Last contact tagged at ${clock(now, now, true, true)} (${fields}).`
+      : `The app did not take the tag at ${clock(now, now, true, true)}: no operation open, or a logged contact is open for editing.`
     return accepted
-  } catch {
+  } catch (e) {
+    lastShort = "tagging failed, see Radio"
+    lastTagging = `Tagging failed at ${clock(now, now, true, true)}: ${e instanceof Error ? e.message : String(e)}`
     return false
   }
+}
+
+/// What came of the last try at tagging a contact, for the pass's pages: the one way to see why a contact was not tagged.
+let lastTagging = ""
+let lastShort = ""
+
+/// The indicator on the logging screen's FYI line, `Now Logging: SO-50 · 145.850 MHz FM`, and on the panel's list.
+const loggingLine = (tag: LoggingTag): string => `Now Logging: ${tag.name}${tagDetail(tag) ? ` · ${tagDetail(tag)}` : ""}`
+let shownLogging = ""
+
+async function showLogging(now: number): Promise<void> {
+  const tag = filler.tagAt(now)
+  const text = tag ? loggingLine(tag) : ""
+  if (text === shownLogging) return
+  shownLogging = text
+  try {
+    if (!tag) await host.fyi.clear(LOGGING_FYI)
+    else {
+      await host.fyi.post({ key: LOGGING_FYI, category: "operational", icon: "satellite-variant", text })
+    }
+  } catch {
+    shownLogging = ""
+  }
+}
+
+/// Switches Now Logging on for a pass, tags the contact being typed, and keeps it for a restart.
+async function startLogging(satellite: Satellite, aos: number, los: number, args: PanelRenderArgs): Promise<void> {
+  const operationUuid = typeof args.operation?.uuid === "string" ? args.operation.uuid : undefined
+  const tag = filler.start(satellite, aos, los, operationUuid)
+  const now = nowMillis(args)
+  lastTagging = ""
+  lastShort = ""
+  await logDraft(args.qso as Record<string, unknown> | undefined, args.qsoCount, operationUuid, now)
+  await showLogging(now)
+  await keepSetting(LOGGING_KEY, tag).catch(() => undefined)
+}
+
+async function stopLogging(now: number): Promise<void> {
+  filler.stop()
+  await showLogging(now)
+  await keepSetting(LOGGING_KEY, null).catch(() => undefined)
+}
+
+/// Takes up a pass that was being logged before the app restarted.
+async function restoreLogging(now: number): Promise<void> {
+  filler.restore(tagOf(await keptSetting(LOGGING_KEY).catch(() => null)), now)
+}
+
+const NowLoggingAssistant: AssistantHook = {
+  async getAssistants() {
+    return [
+      {
+        key: "now-logging",
+        title: "Now Logging",
+        description:
+          "While Now Logging is on for a satellite pass (start it from a pass in the Satellites panel), each new contact gets the satellite, its uplink frequency and its mode.",
+        icon: "satellite-variant",
+        // A logged contact is the moment a new one starts; a looked-up call catches one started some other way, and the tick
+        // a wiped one and the end of the pass.
+        on: ["qsoLogged", "lookup", "tick:15"],
+      },
+    ]
+  },
+  async observe({ operation, qso, qsoCount, clock: time }: ObserveArgs) {
+    assistantSeen = true
+    if (time?.realNowMillis !== undefined) clockSkew = time.realNowMillis - Date.now()
+    const now = time?.realNowMillis ?? Date.now()
+    await restoreLogging(now)
+    const uuid = typeof operation?.uuid === "string" ? operation.uuid : undefined
+    if (filler.current(now) === null) {
+      await showLogging(now)
+      return
+    }
+    await logDraft(qso as Record<string, unknown> | undefined, qsoCount, uuid, now)
+    await showLogging(now)
+  },
 }
 
 /// What a pass's Radio page shows of tracking; the radios are asked for only there, where the uplink is chosen.
@@ -250,13 +356,21 @@ async function trackingView(name: string, los: number, radios: boolean): Promise
   const line = mine ? status.line : status.on ? `Doppler tracking is on for ${status.name}. Switch it on here to follow this pass instead.` : status.line
   const rotorMine = rotor.isTracking(name, los)
   const rotorLine = rotorMine ? rotor.status().line : rotor.active ? "The rotator is following another pass. Switch it on here to follow this one instead." : rotor.status().line
+  const now = Date.now() + clockSkew
+  const current = filler.current(now)
   const fillMine = filler.isFilling(name, los)
-  const fillLine = fillMine
-    ? `Each contact you start gets ${name} as its satellite, until a few minutes after it sets.`
-    : filler.name
-      ? `Contacts are getting ${filler.name} as their satellite. Switch this on to use ${name} instead.`
-      : `Puts ${name} on each contact you log during this pass, as the Satellites activity does, so your exports carry SAT_NAME and PROP_MODE.`
-  return { on: mine, line, uplink: tracker.uplink ?? "", uplinkOptions: options, rotorOn: rotorMine, rotorLine, rotator: rotor.rotatorId, rotatorOptions: rotators, fillOn: fillMine, fillLine }
+  const radioPart = tracker.active ? "" : " and the uplink frequency and mode"
+  const offAssistant = fillMine && !assistantSeen ? " The Now Logging assistant has not run yet: check it is on under Settings › Application Preferences › Assistants. Until it runs, contacts are tagged only while this panel is showing." : ""
+  const fillLine = fillMine && current
+    ? `${loggingLine(current)}. ${lastTagging ? `${lastTagging} ` : ""}Each new contact gets ${name}${radioPart}, until you tap Stop or go back to the passes. Change any contact as you like.${tracker.active ? " The frequency and mode are left to Doppler tracking." : ""}${offAssistant}`
+    : current
+      ? `${loggingLine(current)}. Switch this on to log ${name} instead.`
+      : `Gives each new contact during this pass ${name} as its satellite, as SAT ${name} does, with its uplink frequency and mode, so your exports carry SAT_NAME and PROP_MODE.`
+  // Switching on Tracking offers Logging too, but leaves it to the operator.
+  const offer = mine && !fillMine ? " Switch on Now Logging below to tag your contacts too." : ""
+  const logLine = fillMine && current ? `${loggingLine(current)} · ${lastShort || "waiting for a contact"}${assistantSeen ? "" : " · assistant not running"}` : current ? `${loggingLine(current)} (another pass)` : ""
+  const over = now > los
+  return { on: mine, line: line + offer, uplink: tracker.uplink ?? "", uplinkOptions: options, rotorOn: rotorMine, rotorLine, rotator: rotor.rotatorId, rotatorOptions: rotators, fillOn: fillMine, fillLine, logLine, logOver: over }
 }
 
 /// What moves on each pane between its full draws, by placement (live.ts), and the one timer that moves it. An app that cannot
@@ -324,7 +438,12 @@ const panes = new Map<string, PaneState>()
 const paneState = (args: PanelRenderArgs): PaneState => {
   const id = args.instanceId ?? args.panelKey
   let state = panes.get(id)
-  if (!state) panes.set(id, (state = { draft: freshDraft(), view: "list", scroll: 0, utc: args.config?.utc === true }))
+  if (!state) {
+    panes.set(id, (state = { draft: freshDraft(), view: "list", scroll: 0, utc: args.config?.utc === true }))
+    // A pane opened while a pass is being logged (after a restart, say) opens on that pass, where its Stop is.
+    const tag = filler.current(nowMillis(args))
+    if (tag) Object.assign(state, { view: "detail", detail: { name: tag.name, los: tag.los, tab: "sky" } })
+  }
   return state
 }
 
@@ -457,6 +576,8 @@ function listModel(r: Ready, state: PaneState, now: number, seconds: boolean, co
     if (r.elementsAt > 0 && now - r.elementsAt > STALE_ORBITS_MS) hint += `${hint ? " · " : ""}Orbits are ${span(now - r.elementsAt)} old.`
   }
 
+  const logging = filler.tagAt(now)
+  if (logging) hint = `${loggingLine(logging)}${hint ? ` · ${hint}` : ""}`
   const more = showing.length - rows.length
   return {
     header: `${r.place.grid} · min ${r.minEl}° · ${tracked} of ${r.satellites.length} satellites tracked${more > 0 ? ` · the first ${rows.length} passes` : ""}`,
@@ -531,7 +652,9 @@ async function snapshot(args: PanelRenderArgs, ctx: HookContext): Promise<View> 
     const { name, los, tab } = state.detail
     const compact = isCompact(args.config, args.environment)
     // The pass is looked for by its satellite and its end, which hold steady between workings-out.
-    const pass = ready.passes.find((p) => p.satellite.name === name && Math.abs(p.los - los) < 120_000)
+    // A pass being logged stays open after it sets, until the operator stops logging or goes back: it is worked out again
+    // from its orbit once it is off the list of passes to come.
+    const pass = ready.passes.find((p) => p.satellite.name === name && Math.abs(p.los - los) < 120_000) ?? loggedPass(ready, name, los, now)
     if (pass) {
       const detail = buildDetail(
         pass.satellite,
@@ -542,7 +665,15 @@ async function snapshot(args: PanelRenderArgs, ctx: HookContext): Promise<View> 
         tab === "report" ? "radio" : tab,
         themeOf(args.environment?.colors),
         statusLines(statusFor(ready.reports, pass.satellite), ready.hours, now, state.utc),
-        { countdown: countdownOn(args.config), compact, pane: paneOf(args), skyPercent: skyPercent(args.config), mapFull: args.config?.mapDetail === "full" },
+        {
+          countdown: countdownOn(args.config),
+          compact,
+          pane: paneOf(args),
+          skyPercent: skyPercent(args.config),
+          mapFull: args.config?.mapDetail === "full",
+          mapDwell: supports(ctx, DWELL_API),
+          mapAt: state.detail.mapAt ?? null,
+        },
       )
       detail.tracking = await trackingView(name, los, tab === "radio")
       detail.columns = wrapColumns(args, compact)
@@ -712,6 +843,10 @@ export const PassesPanel: PanelHook = {
     followClock(args)
     if (tracker.active) void tracker.tick()
     await syncAlerts(args)
+    await restoreLogging(nowMillis(args))
+    // Without the assistant, the panel tags the contacts itself, as each one wakes it.
+    if (!assistantSeen && filler.tagAt(nowMillis(args))) await logDraft(args.qso as Record<string, unknown> | undefined, args.qsoCount, typeof args.operation?.uuid === "string" ? args.operation.uuid : undefined, nowMillis(args))
+    await showLogging(nowMillis(args))
     const view = await snapshot(args, ctx)
     // The pass's Sky page is redrawn often while something on it moves: every second if the countdown is on, since
     // a countdown that is not fresh is wrong; every two seconds while the satellite is overhead, so it is seen to cross
@@ -742,9 +877,11 @@ export const PassesPanel: PanelHook = {
             ? "tick:10"
             : undefined
     // A list that has nothing to show yet asks again in a few seconds, not at the panel's minute: it is what the operator is looking at.
-    // While contacts are being given the satellite, a new one wakes the panel to give it.
-    const filling = filler.refAt(nowMillis(args)) !== null ? ["qso"] : []
-    const triggers = view.kind === "list" && view.waiting ? [view.waiting === "place" ? WAITING_FOR_PLACE : WAITING_FOR_DATA] : [...(tick ? [tick] : []), ...filling]
+    // While contacts are being given the satellite and the assistant is off, a new one wakes the panel to give it.
+    const filling = !assistantSeen && filler.refAt(nowMillis(args)) !== null ? ["qso"] : []
+    // A pass's page asks for the contact being typed (its call looked up, the cheap way), so Log this pass can tag it at once.
+    const draft = view.kind === "detail" && !filling.length ? ["lookup"] : []
+    const triggers = view.kind === "list" && view.waiting ? [view.waiting === "place" ? WAITING_FOR_PLACE : WAITING_FOR_DATA] : [...(tick ? [tick] : []), ...filling, ...draft]
     return { kind: "scene", scene: view.kind === "list" ? buildScene(view.model) : detailScene ?? buildDetailScene(view.model), triggers, title: TAB_TITLE }
   },
 
@@ -758,6 +895,9 @@ export const PassesPanel: PanelHook = {
     if (event.action === "open") {
       const pass = passOfOpen(event.controlId)
       if (!pass) return stay()
+      // Opening another pass never carries Now Logging over to it.
+      const logged = filler.current(nowMillis(args))
+      if (logged && !filler.isFilling(pass.name, pass.los)) await stopLogging(nowMillis(args))
       state.view = "detail"
       state.detail = { ...pass, tab: "sky" }
       state.draft = freshDraft(state.draft)
@@ -770,6 +910,8 @@ export const PassesPanel: PanelHook = {
       return view.kind === "detail" && view.model.tab === "sky" && view.model.scrub ? { values: { ...detailValues(view.model), [SCRUB_VALUE]: view.model.scrub.rest } } : stay()
     }
     if (event.action === "back") {
+      // Leaving the pass for the list stops Now Logging, so it cannot be left running for a pass no longer in view.
+      if (filler.current(nowMillis(args))) await stopLogging(nowMillis(args))
       state.view = "list"
       return stay()
     }
@@ -783,6 +925,7 @@ export const PassesPanel: PanelHook = {
     const page = event.action.startsWith("tab-") ? event.action.slice(4) : event.action === "tab" ? event.text : undefined
     if (page && state.detail && (page === "sky" || page === "map" || page === "radio" || page === "report")) {
       state.detail.tab = page
+      state.detail.mapAt = null
       return stay()
     }
     if (state.view === "detail" && state.detail?.tab === "report" && REPORT_ACTIONS.includes(event.action)) return reportEvent(args, ctx, state)
@@ -799,17 +942,20 @@ export const PassesPanel: PanelHook = {
         }
       } else if (tracker.isTracking(state.detail.name, state.detail.los)) stopTracking("doppler")
     }
-    // The satellite on the contacts of this pass, or not; the contact being typed gets it at once.
-    if (event.action === "fill" && state.detail) {
-      if (event.value === 1) {
-        const { satellites } = await loadCatalog(ctx, nowMillis(args))
-        const satellite = satellites.find((s) => s.name === state.detail?.name)
-        if (satellite) {
-          filler.start(satellite, state.detail.los)
-          await fillDraft(args, nowMillis(args))
-        }
-      } else if (filler.isFilling(state.detail.name, state.detail.los)) filler.stop()
-    }
+    // Now Logging for this pass, or not: the switch on the Radio page, and Log this pass and Stop on the Sky page. The contact
+    // being typed is tagged at once. The Sky page's controls change with it, so it answers as a change of view does.
+    const logOn = (event.action === "fill" && event.value === 1) || event.action === "logPass"
+    const logOff = (event.action === "fill" && event.value === 0) || event.action === "stopLog"
+    if (logOn && state.detail) {
+      const ready = await gather(args, ctx)
+      const shown = state.detail
+      const pass = "waitingFor" in ready ? undefined : ready.passes.find((p) => p.satellite.name === shown.name && Math.abs(p.los - shown.los) < 120_000)
+      if (pass) {
+        const whole = "waitingFor" in ready ? pass : completePass(pass.satellite, ready.place, pass, nowMillis(args))
+        await startLogging(pass.satellite, whole.aos, pass.los, args)
+      }
+    } else if (logOff && state.detail && filler.isFilling(state.detail.name, state.detail.los)) await stopLogging(nowMillis(args))
+    if (event.action === "logPass" || event.action === "stopLog") return stay()
     // The rotator: which one, and pointing it at the pass shown, or not. With only one set up, that is the one.
     if (event.action === "rotator") rotor.setRotator(typeof event.text === "string" ? event.text : null)
     if (event.action === "rotate" && state.detail) {
@@ -826,6 +972,27 @@ export const PassesPanel: PanelHook = {
           runTracking()
         }
       } else if (rotor.isTracking(state.detail.name, state.detail.los)) stopTracking("rotor")
+    }
+    // A tap on the map, or a mouse pointer resting on it: the moment of the pass under it is marked and said under the map.
+    // The pointer moving on, or a tap off the track, takes it away. A zoom or a pan leaves it.
+    if (event.action === MAP_EVENT && state.detail) {
+      const at = event.at
+      if (event.gesture === "dwellEnd") state.detail.mapAt = null
+      else if ((event.gesture === undefined || event.gesture === "dwell") && at && typeof at.lat === "number" && typeof at.lon === "number") {
+        state.detail.mapAt = { lat: at.lat, lon: at.lon }
+      } else return stay()
+      return patchOf(await snapshot(args, ctx))
+    }
+    // The AMSAT status line's button: the satellite's own page, opened at once where the app can (API 31), and offered in a
+    // dialog with a link where it cannot.
+    if (event.action === STATUS_PAGE && state.detail) {
+      const { satellites } = await loadCatalog(ctx, nowMillis(args))
+      const satellite = satellites.find((s) => s.name === state.detail?.name)
+      if (!satellite) return stay()
+      const page = statusPageFor(satellite)
+      if (supports(ctx, OPEN_URL_API)) return { ...stay(), openUrl: page.url }
+      await host.showMessage({ presentation: "dialog", title: `${satellite.name} on the web`, text: page.label, actions: [{ type: "link", label: "Open", url: page.url }] })
+      return stay()
     }
     if (event.action === "links" && state.detail) {
       const { satellites } = await loadCatalog(ctx, nowMillis(args))
@@ -862,6 +1029,7 @@ defineExtension({
   ...manifest,
   onActivation({ registerHook }) {
     registerHook("panel", { key: manifest.key, hook: PassesPanel })
+    registerHook("assistant", { key: manifest.key, hook: NowLoggingAssistant })
     registerHook("dataFile", { key: listFile.key, hook: listFile })
     registerHook("dataFile", { key: orbitsFile.key, hook: orbitsFile })
     // Alerts switched on last time start now, without waiting for the panel to be drawn.
@@ -870,5 +1038,7 @@ defineExtension({
         if (!alertSettings) followAlerts(settings)
       })
       .catch(() => undefined)
+    // A pass that was being logged when the app last stopped goes on being logged.
+    void restoreLogging(Date.now()).catch(() => undefined)
   },
 })

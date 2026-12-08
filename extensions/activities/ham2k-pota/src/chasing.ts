@@ -49,13 +49,18 @@ function claimsForQso(qso: Record<string, JSONValue>, huntingType: string): QsoC
 
 function summarizeClaims({ slots }: { slots: ClaimSlot[] }, ctx: HookContext): Record<string, ClaimsTally> {
   const t = tFor(ctx)
-  const count = slots.filter((slot) => slot.band === null && slot.mode === null).length
+  const parks = slots.filter((slot) => slot.band === null && slot.mode === null)
+  // Confirmed is anything POTA lifted above worked: a credited contact or a
+  // line of the hunted-parks import. A contact alone never confirms a hunt.
+  const confirmed = parks.filter((slot) => slot.level !== 'worked').length
   return {
     hunted: {
       key: 'hunted',
       icon: 'pine-tree',
-      label: count === 1 ? t('oneParkHunted') : t('manyParksHunted', { formatted: fmtInteger(count) }),
-      total: count,
+      label: parks.length === 1 ? t('oneParkHunted') : t('manyParksHunted', { formatted: fmtInteger(parks.length) }),
+      summary: confirmed === 1 ? t('oneParkConfirmed') : t('manyParksConfirmed', { formatted: fmtInteger(confirmed) }),
+      total: parks.length,
+      confirmed,
     },
   }
 }
