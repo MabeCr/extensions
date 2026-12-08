@@ -549,7 +549,8 @@ function scrolling(children: Child[], d: { pane?: { width: number; height: numbe
   const sized = children.map((c) => ({ node: c.node, rows: Math.max(1, Math.ceil((c.height + gap) / SLOT)) }))
   if (sized.reduce((n, c) => n + c.rows * columns, 0) > MAX_SLOTS) return undefined
   return {
-    grid: sized.map((c) => ({ ...c.node, span: [columns, c.rows] })),
+    // The slots size a grid's child, and the app refuses the scene if the child also says a size or padding.
+    grid: sized.map(({ node: { width: _w, height: _h, padding: _p, ...node }, rows }) => ({ ...node, span: [columns, rows] })),
     unit: [unitW, SLOT],
     gap: 0,
     columns,
