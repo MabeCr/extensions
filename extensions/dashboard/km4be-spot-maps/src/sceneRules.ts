@@ -18,42 +18,43 @@ interface Control {
   value?: string
   options?: Option[]
   after?: string
-  fixed?: boolean
-  event?: string
-  min?: number
-  max?: number
   disabled?: boolean
   x?: number
   y?: number
   width?: number
   height?: number
+  markers?: { id?: unknown; lat?: unknown; lon?: unknown; style?: unknown }[]
+  styles?: Record<string, unknown>
+  zoom?: { min?: number; max?: number; initial?: unknown }
+  home?: { lat?: unknown; lon?: unknown }
 }
 interface Layer {
   id: string
-  fixed?: boolean
-  stretch?: boolean
 }
 interface LayoutNode {
   control?: string
   row?: LayoutNode[]
   column?: LayoutNode[]
   wrap?: LayoutNode[]
+  grid?: LayoutNode[]
+  span?: [number, number]
+  unit?: [number, number]
+  columns?: number
   scene?: boolean
 }
 export interface SceneLike {
-  scroll?: { axis?: string; value?: string; event?: string }
   values?: Record<string, number>
   strings?: Record<string, string>
   layers?: Layer[]
   controls?: Control[]
-  layout?: { column?: LayoutNode[] }
+  layout?: LayoutNode
 }
 
 const CHOICES = new Set(["nativeDropdown", "nativeRadio", "nativeSegmented"])
 const NO_VALUE = new Set(["nativeButton", "button", "zoom", "nativeText"])
 
 const controlsOf = (nodes: LayoutNode[] | undefined): string[] =>
-  (nodes ?? []).flatMap((n) => [...(n.control ? [n.control] : []), ...controlsOf(n.row), ...controlsOf(n.column), ...controlsOf(n.wrap)])
+  (nodes ?? []).flatMap((n) => [...(n.control ? [n.control] : []), ...controlsOf(n.row), ...controlsOf(n.column), ...controlsOf(n.wrap), ...controlsOf(n.grid)])
 
 /// What is wrong with a scene, one sentence each; none when it is as the app wants it.
 export function violations(scene: SceneLike): string[] {
@@ -99,27 +100,23 @@ export function violations(scene: SceneLike): string[] {
     layerIds.add(l.id)
   }
 
-  // A scrolling scene is not laid out, and its scroll position is a value it has.
-  if (scene.scroll) {
-    if (scene.layout) out.push("a scrolling scene has a layout")
-    if (!scene.scroll.value || !(scene.scroll.value in values)) out.push(`the scroll is kept in ${String(scene.scroll.value)}, which is not a value of the scene`)
-  }
-  // Fixed is for what stays over a scrolling pane.
-  if (!scene.scroll) {
-    for (const l of layers) if (l.fixed) out.push(`${l.id} is fixed in a scene that does not scroll`)
-    for (const c of controls) if (c.fixed) out.push(`${c.id} is fixed in a scene that does not scroll`)
-  }
-  // The app refused a zoom strip that was fixed: "A zoom strip belongs to a scrolling scene, scrolls with it, and sends an event".
-  for (const c of controls.filter((o) => o.kind === "zoom")) {
-    if (!scene.scroll) out.push(`${c.id}: a zoom strip is in a scene that does not scroll`)
-    if (c.fixed) out.push(`${c.id}: a zoom strip is fixed, and has to scroll with the scene`)
-    if (!c.event) out.push(`${c.id}: a zoom strip sends no event`)
-    if (typeof c.min !== "number" || typeof c.max !== "number" || !(c.max > c.min)) out.push(`${c.id}: a zoom strip whose factors are ${String(c.min)} to ${String(c.max)} has nothing to zoom to`)
-  }
-
   // In a laid-out scene, every control that has no rect is in the layout exactly once, and none that is not there has none.
   if (scene.layout) {
-    const placed = controlsOf(scene.layout.column)
+    const placed = controlsOf([scene.layout])
+    // A grid needs its slot size, and every child fits its columns and takes no more slots than the app allows a scene's grids.
+    const grid = scene.layout.grid
+    if (grid) {
+      const [w, h] = scene.layout.unit ?? [0, 0]
+      if (!(w > 0 && h > 0)) out.push("the outermost grid has no unit")
+      let slots = 0
+      for (const child of grid) {
+        const [across, down] = child.span ?? [1, 1]
+        if (scene.layout.columns !== undefined && across > scene.layout.columns) out.push(`a grid child spans ${across} columns of ${scene.layout.columns}`)
+        if (across > 256 || down > 256) out.push(`a grid child spans ${across} by ${down}, at most 256`)
+        slots += across * down
+      }
+      if (slots > 16_384) out.push(`${slots} slots in a grid, at most 16,384`)
+    }
     for (const c of controls) {
       const rect = c.x !== undefined && c.y !== undefined && c.width !== undefined && c.height !== undefined
       const times = placed.filter((id) => id === c.id).length
@@ -127,6 +124,30 @@ export function violations(scene: SceneLike): string[] {
       if (rect && times > 0) out.push(`${c.id}: it has a rect and is in the layout`)
     }
     for (const id of placed) if (!controls.some((c) => c.id === id)) out.push(`the layout has ${id}, which is no control`)
+  }
+  // A map control (API 25): at most 4,096 markers, each named once and on the Earth, a style that is one of its own, and a zoom
+  // that opens inside its own range.
+  for (const c of controls.filter((o) => o.kind === "map")) {
+    const markers = c.markers ?? []
+    if (markers.length > 4096) out.push(`${c.id}: ${markers.length} markers, at most 4,096`)
+    const ids = new Set<unknown>()
+    for (const m of markers) {
+      if (typeof m.id !== "string" || !m.id) out.push(`${c.id}: a marker has no id`)
+      if (ids.has(m.id)) out.push(`${c.id}: two markers are named ${String(m.id)}`)
+      ids.add(m.id)
+      const onEarth = typeof m.lat === "number" && typeof m.lon === "number" && Math.abs(m.lat) <= 90 && Math.abs(m.lon) <= 180
+      if (!onEarth) out.push(`${c.id}: the marker ${String(m.id)} is not on the Earth`)
+      if (m.style !== undefined && !(typeof m.style === "string" && c.styles && m.style in c.styles)) out.push(`${c.id}: the marker ${String(m.id)} takes the style ${String(m.style)}, which the map has not got`)
+    }
+    if (c.styles && Object.keys(c.styles).length > 64) out.push(`${c.id}: ${Object.keys(c.styles).length} styles, at most 64`)
+    const z = c.zoom
+    if (z) {
+      const min = z.min ?? 0
+      const max = z.max ?? 10
+      if (!(min >= 0 && max <= 16 && min <= max)) out.push(`${c.id}: a zoom from ${min} to ${max}`)
+      if (typeof z.initial === "number" && !(z.initial >= min && z.initial <= max)) out.push(`${c.id}: it opens at zoom ${z.initial}, outside ${min} to ${max}`)
+    }
+    if (c.home && !(typeof c.home.lat === "number" && typeof c.home.lon === "number" && Math.abs(c.home.lat) <= 90 && Math.abs(c.home.lon) <= 180)) out.push(`${c.id}: its home is not on the Earth`)
   }
   return out
 }

@@ -8,18 +8,18 @@
 // `ctx.getSpots` and is told when they change (the `spots` trigger), so it fetches nothing itself. A spot is placed by looking up
 // the reference it is at (board.ts), so only the stations at a park, a summit or the like have a dot.
 //
-// A scene that scrolls (extension API 12): the host scrolls the world along the pane natively, and a drag along the strip at the
-// bottom of the map zooms. See scene.ts for how it is drawn and geo.ts for what limits the zoom.
+// The map is the app's own map control (extension API 25): the operator drags and pinches it and the app redraws it, with no call
+// back to the extension. See scene.ts for the pane and geo.ts for where the map opens.
 
 import { defineExtension, host } from "@ham2k/extension-sdk"
 import type { HookContext, JSONValue, PanelContent, PanelDescriptor, PanelHook, PanelRenderArgs, PanelSceneEventResult } from "@ham2k/extension-sdk"
 
 import manifest from "../manifest.json" with { type: "json" }
 import { loadBoard } from "./board.ts"
-import { geometryOf, openingView, pannedBy, regionOf, regionView, scrollIn, zoomedBy, ZOOM_STEP } from "./geo.ts"
-import type { Pane, View } from "./geo.ts"
+import { homeCamera, homePlace, MAX_ZOOM, regionCamera } from "./geo.ts"
+import type { Camera, Size } from "./geo.ts"
 import { PREVIEW_SVG } from "./preview.ts"
-import { buildScene, chromeOf, DOT_PREFIX, linesOf } from "./scene.ts"
+import { buildScene, DOT_PREFIX, linesOf, MAP_ID, mapSizeOf, stringsOf } from "./scene.ts"
 import type { MapModel } from "./scene.ts"
 import { detailsLine, filterBand, summary } from "./spots.ts"
 
@@ -40,36 +40,41 @@ export function maxAgeMinutes(config: Record<string, JSONValue> | undefined): nu
   return typeof v === "number" && Number.isFinite(v) && v >= 1 ? Math.min(240, Math.max(5, Math.floor(v))) : DEFAULT_MAX_AGE
 }
 
-/// What each pane is showing: its band filter, the station picked and the view of the map. Per placement, and lost on a restart,
-/// which only puts them back to All, none and the whole world.
+/// What each pane is showing: its band filter, the station picked, the region asked for, and where the operator last left the
+/// map. Per placement, and lost on a restart, which only puts them back to All, none and where the map opens.
 interface PaneState {
   band: string
   selected: string
-  view?: View
+  /// The region chosen from the dropdown, or "" for where the map opens: the operator's place, or the world.
+  region: string
+  /// Where the operator panned and zoomed to since, given back to the map so that a render leaves it there. A reset forgets it.
+  view?: Camera
 }
 const stateByPane = new Map<string, PaneState>()
 const paneState = (args: PanelRenderArgs): PaneState => {
   const id = args.instanceId ?? args.panelKey
   let state = stateByPane.get(id)
-  if (!state) stateByPane.set(id, (state = { band: "all", selected: "" }))
+  if (!state) stateByPane.set(id, (state = { band: "all", selected: "", region: "" }))
   return state
 }
 
 const nowMillis = (args: PanelRenderArgs) => args.clock?.realNowMillis ?? Date.now()
 
 /// The pane's size, or what a phone is when the host does not say.
-const paneOf = (args: PanelRenderArgs): Pane => {
+const paneOf = (args: PanelRenderArgs): Size => {
   const e = args.environment
   return e && e.width > 0 && e.height > 0 ? { width: e.width, height: e.height } : { width: 360, height: 560 }
 }
 
 const operationUuid = (args: PanelRenderArgs): string | undefined => (typeof args.operation?.uuid === "string" ? args.operation.uuid : undefined)
 
+/// Where the map opens, before the operator moves it: the region chosen, or their place, or the world.
+const openingCamera = (args: PanelRenderArgs, state: PaneState): Camera =>
+  (state.region && regionCamera(mapSizeOf(paneOf(args), linesOf(args.environment)), state.region)) || homeCamera(args.operation?.grid)
+
 /// Everything the scene reads, so that a render and an event's answer come from the same place.
 async function snapshot(args: PanelRenderArgs, ctx: HookContext): Promise<MapModel> {
-  const pane = paneOf(args)
   const lines = linesOf(args.environment)
-  const chrome = chromeOf(lines)
   const state = paneState(args)
   const now = nowMillis(args)
 
@@ -79,29 +84,28 @@ async function snapshot(args: PanelRenderArgs, ctx: HookContext): Promise<MapMod
   if (!shown.some((s) => s.call === state.selected)) state.selected = ""
   const chosen = shown.find((s) => s.call === state.selected)
 
-  const view = state.view ?? openingView(pane, chrome, args.operation?.grid)
-  const g = geometryOf(pane, chrome, view.zoom, view.cy)
-  const scroll = scrollIn(g, view.scroll)
-  const region = regionOf(pane, chrome, { zoom: g.zoom, scroll, cy: g.cy })
-
   const said = board.available
     ? summary(shown.length, board.spots.length, board.total - board.spots.length, state.band)
     : "This app does not share its spots with the map."
+  const home = homePlace(args.operation?.grid)
   return {
-    pane,
     lines,
-    g,
     spots: shown,
     selected: state.selected,
     band: state.band,
-    region: region?.value ?? "",
-    scroll,
+    // Once the operator has moved the map, it shows a view of their own, not the region.
+    region: state.view ? "" : state.region,
+    camera: state.view ?? openingCamera(args, state),
+    ...(home ? { home } : {}),
+    full: args.config?.mapDetail === "full",
     summary: said,
     details: detailsLine(chosen, now),
     logLabel: chosen ? `Use ${chosen.call} in the log` : "Use in the log",
     canLog: !!chosen,
   }
 }
+
+const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n)
 
 export const SpotMapPanel: PanelHook = {
   async getPanels(_args: Record<string, never>, _ctx: HookContext): Promise<PanelDescriptor[]> {
@@ -133,6 +137,17 @@ export const SpotMapPanel: PanelHook = {
             label: "Newest spots (minutes)",
             description: "Spots older than this are left off the map. 5 to 240; default 30.",
           },
+          {
+            type: "field",
+            key: "mapDetail",
+            fieldType: "select",
+            label: "Map detail",
+            description: "Fast draws the coasts and country borders. Full adds state lines, a grid and night shading, and can be slow to pan on a phone.",
+            options: [
+              { label: "Fast", value: "fast" },
+              { label: "Full", value: "full" },
+            ],
+          },
         ],
       },
     ]
@@ -145,41 +160,25 @@ export const SpotMapPanel: PanelHook = {
   async onEvent(args, ctx): Promise<PanelSceneEventResult> {
     const { event } = args
     const state = paneState(args)
-    const pane = paneOf(args)
-    const chrome = chromeOf(linesOf(args.environment))
-    const current = (): View => {
-      const view = state.view ?? openingView(pane, chrome, args.operation?.grid)
-      const g = geometryOf(pane, chrome, view.zoom, view.cy)
-      return { zoom: g.zoom, scroll: scrollIn(g, view.scroll), cy: g.cy }
-    }
-    let moved = false
 
     if (event.action === "filter" && event.text !== undefined) state.band = event.text === "" ? "all" : event.text
-    if (event.action === "pick" && event.controlId.startsWith(DOT_PREFIX)) state.selected = event.controlId.slice(DOT_PREFIX.length)
-    // Where the operator has scrolled to, once it has come to rest: kept, and not sent back as a change.
-    if (event.action === "scrolled" && typeof event.value === "number" && Number.isFinite(event.value)) {
-      const view = current()
-      state.view = { ...view, scroll: scrollIn(geometryOf(pane, chrome, view.zoom, view.cy), event.value) }
-      return { values: {} }
+    // A marker tapped: its id is the station's.
+    if (event.action === "pick" && event.layer?.startsWith(DOT_PREFIX)) state.selected = event.layer.slice(DOT_PREFIX.length)
+    // The map come to rest after a pan or a zoom: kept, and given back as the map's own view, so that the renders that follow leave
+    // it where the operator put it. Its whole-map button forgets it, back to where the map opens.
+    if (event.controlId === MAP_ID && event.action === "map") {
+      const was = state.view ?? openingCamera(args, state)
+      if (event.gesture === "zoom" && finite(event.value)) state.view = { ...was, zoom: Math.max(0, Math.min(MAX_ZOOM, event.value)) }
+      if (event.gesture === "pan" && finite(event.at?.lat) && finite(event.at?.lon)) state.view = { ...was, lat: event.at.lat, lon: event.at.lon }
+      if (event.gesture === "reset") state.view = undefined
     }
-    // A drag along the strip, come to rest: the zoom changes by the factor it says, about the middle of the pane.
-    if (event.action === "stretch" && typeof event.value === "number") {
-      state.view = zoomedBy(pane, chrome, current(), event.value)
-      moved = true
-    }
-    if (event.action === "zoomIn") (state.view = zoomedBy(pane, chrome, current(), ZOOM_STEP)), (moved = true)
-    if (event.action === "zoomOut") (state.view = zoomedBy(pane, chrome, current(), 1 / ZOOM_STEP)), (moved = true)
-    // The band of latitudes moves up or down; across, the scene's own scroll does that.
-    if (event.action === "panUp") (state.view = pannedBy(pane, chrome, current(), -1)), (moved = true)
-    if (event.action === "panDown") (state.view = pannedBy(pane, chrome, current(), 1)), (moved = true)
     if (event.action === "region" && event.text !== undefined) {
-      const view = regionView(pane, chrome, event.text)
-      if (view) (state.view = view), (moved = true)
+      state.region = regionCamera({ width: 1, height: 1 }, event.text) ? event.text : ""
+      state.view = undefined
     }
     if (event.action === "log") await logStation(args, ctx)
 
-    const m = await snapshot(args, ctx)
-    return { values: moved ? { scroll: m.scroll } : {}, strings: { band: m.band, region: m.region, summary: m.summary, details: m.details } }
+    return { values: {}, strings: stringsOf(await snapshot(args, ctx)) }
   },
 }
 

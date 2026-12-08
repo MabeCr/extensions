@@ -2,9 +2,9 @@
   "key": "km4be-spot-maps",
   "name": "KM4BE Spot Maps",
   "shortName": "Spot Map",
-  "version": "0.1.0",
-  "api": 12,
-  "description": "A world map of the stations on the spot board, colored by band, that scrolls and zooms, with a button to put one in the log",
+  "version": "0.2.0",
+  "api": 25,
+  "description": "A real map of the stations on the spot board, colored by band, that you drag and pinch, with a button to put one in the log",
   "category": "dashboard",
   "icon": "map-marker-radius",
   "keywords": [
