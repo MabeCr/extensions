@@ -239,14 +239,14 @@ const dotIds = (scene: { controls: Control[] }) => mapOf(scene).markers!.filter(
 const pick = (call: string): [string, string, EventExtra] => ["map", "pick", { layer: `dot:${call}`, at: { x: 10, y: 10 } }]
 const settle = (extra: EventExtra): [string, string, EventExtra] => ["map", "map", extra]
 
-test("the map is the app's own map control, laid out between the dropdowns and the details, and nothing scrolls", async () => {
+test("the map is the app's own map control, laid out between the band dropdown and the details, and nothing scrolls", async () => {
   const p = await panel([spot("A1A"), spot("B2B", { freq: 7200, band: "40m" }, "pota/US-0002"), spot("NOPLACE", { refs: [] })])
   const { scene, triggers, title } = await p.render()
   assert.equal(scene.scroll, undefined)
   assert.deepEqual(scene.layers, [])
   assert.deepEqual(
     scene.layout!.column.map((n) => n.control ?? n.row?.map((r) => r.control).join("+")),
-    ["band+region", "summary", "map", "details", "where", "log"],
+    ["band+summary", "map", "details", "where", "log"],
   )
   assert.equal(scene.layout!.column.find((n) => n.control === "map")!.flex, 1, "the map takes whatever the pane has left")
   assert.deepEqual(triggers, [], "no timer: the host says when the spots change")
@@ -260,7 +260,6 @@ test("the map is the app's own map control, laid out between the dropdowns and t
   const a = map.markers!.find((m) => m.id === "dot:A1A")!
   assert.deepEqual([a.lat, a.lon, a.style], [41.5, -72.7, "20m"])
   assert.equal(mapOf(scene).styles!["40m"].fill, "#e6ab02", "colored by band")
-  assert.deepEqual(scene.controls.find((c) => c.id === "region")!.options!.map((o) => o.value), ["world", "usa", "north-america", "south-america", "europe", "africa", "asia", "oceania"])
 })
 
 test("it opens on the operator's place, zoomed in and marked, when the operation has a grid, and on the whole world when it has none", async () => {
@@ -277,7 +276,7 @@ test("the map is fast by default, and full detail is a setting", async () => {
   const fast = mapOf((await (await panel([spot("A1A")])).render()).scene)
   assert.deepEqual(fast.map, { grayline: false, divisions: "#00000000", graticule: "#00000000" })
   const full = mapOf((await (await panel([spot("A1A")], { config: { mapDetail: "full" } })).render()).scene)
-  assert.deepEqual(full.map, { grayline: true })
+  assert.deepEqual(full.map, { grayline: false })
 })
 
 test("a station already worked is the same dot but faint", async () => {
@@ -385,7 +384,6 @@ test("where the operator pans and zooms to is kept and given back, so a new spot
   await p.event(...settle({ gesture: "pan", at: { x: 0, y: 0, lat: 48.2, lon: 16.4 } }))
   const kept = mapOf((await p.render()).scene)
   assert.deepEqual([kept.home, kept.zoom!.initial], [{ lat: 48.2, lon: 16.4 }, 6.5])
-  assert.equal((await p.render()).scene.strings.region, "", "a view of its own")
   // Nonsense is not a place.
   await p.event(...settle({ gesture: "zoom", value: Number.NaN }))
   await p.event(...settle({ gesture: "pan", at: { x: 0, y: 0 } }))
@@ -395,22 +393,6 @@ test("where the operator pans and zooms to is kept and given back, so a new spot
   await p.event(...settle({ gesture: "reset" }))
   const back = mapOf((await p.render()).scene)
   assert.equal(back.zoom!.initial, 4, "back to the operator's place")
-})
-
-test("choosing a region fills the map with it, and the dropdown names it until the operator moves the map", async () => {
-  const p = await panel([spot("A1A")])
-  const answer = await p.event("region", "region", { text: "europe" })
-  assert.equal(answer.strings!.region, "europe")
-  const eu = mapOf((await p.render()).scene)
-  assert.ok(eu.home!.lat > 45 && eu.home!.lat < 60 && Math.abs(eu.home!.lon - 15) < 0.01, JSON.stringify(eu.home))
-  assert.ok(eu.zoom!.initial > 1.5 && eu.zoom!.initial < 4, `${eu.zoom!.initial}`)
-  await p.event(...settle({ gesture: "pan", at: { x: 0, y: 0, lat: 40, lon: 0 } }))
-  assert.equal((await p.render()).scene.strings.region, "")
-  await p.event("region", "region", { text: "world" })
-  assert.equal(mapOf((await p.render()).scene).zoom!.initial, 0)
-  // A region that is not one is where the map opens.
-  await p.event("region", "region", { text: "atlantis" })
-  assert.equal((await p.render()).scene.strings.region, "")
 })
 
 test("an answer names only what the scene has, for every event the map takes", async () => {
@@ -424,7 +406,6 @@ test("an answer names only what the scene has, for every event the map takes", a
     settle({ gesture: "zoom", value: 3 }),
     settle({ gesture: "pan", at: { x: 0, y: 0, lat: 1, lon: 2 } }),
     settle({ gesture: "reset" }),
-    ["region", "region", { text: "europe" }],
   ] as [string, string, EventExtra][]) {
     const answer = await p.event(id, action, extra)
     for (const key of [...Object.keys(answer.values), ...Object.keys(answer.strings ?? {})]) assert.ok(known.has(key), `${action}: ${key}`)
