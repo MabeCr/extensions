@@ -60,13 +60,13 @@ const ago = (millis: number): string => {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min ago`
 }
 
-/// The lines under the map for the selected station.
-export function detailsLine(spot: MapSpot | undefined, nowMillis: number): string {
-  if (!spot) return "Tap a dot to see who it is."
+/// The two lines under the map for the selected station: who and what they are on, then where they are and when.
+export function detailsLine(spot: MapSpot | undefined, nowMillis: number): [string, string] {
+  if (!spot) return ["Tap a dot to see who it is.", ""]
   const tuned = [spot.band, spot.mode, spot.freq ? `${spot.freq} kHz` : ""].filter(Boolean).join(" ")
   const where = spot.label || [spot.ref, spot.park].filter(Boolean).join(" ")
   const when = spot.millis ? ago(nowMillis - spot.millis) : ""
-  return [spot.call, tuned, where, when, spot.worked ? "worked before" : ""].filter(Boolean).join(" · ")
+  return [[spot.call, tuned, spot.worked ? "worked before" : ""].filter(Boolean).join(" · "), [where, when].filter(Boolean).join(" · ")]
 }
 
 /// `HH:MMZ`, the clock the spots are posted in.

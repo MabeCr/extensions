@@ -58,26 +58,23 @@ async function panel(size: { width: number; height: number } | undefined, board:
   })
   return {
     render: async () => ((await ext.runHook("panel", "render", args({}), { ctx: context })) as { scene: SceneLike & { width: number; height: number } }).scene,
-    event: async (controlId: string, action: string, extra: { text?: string; value?: number } = {}) =>
+    event: async (controlId: string, action: string, extra: object = {}) =>
       ext.runHook("panel", "onEvent", { ...args({}), event: { controlId, action, phase: "commit", sequence: 1, ...extra } }, { ctx: context }),
   }
 }
 
-test("the checker names a zoom strip that is fixed, which is what the app refused", () => {
-  const strip = { id: "stretch", kind: "zoom", label: "Zoom", event: "stretch", min: 1, max: 3, x: 0, y: 0, width: 100, height: 30 }
-  const scene = (patch: object, scrolls = true): SceneLike => ({
-    values: { scroll: 0 },
+test("the checker names a map the app would refuse", () => {
+  const map = (patch: object): SceneLike => ({
+    values: {},
     strings: {},
     layers: [],
-    ...(scrolls ? { scroll: { axis: "x", value: "scroll", event: "scrolled" } } : {}),
-    controls: [{ ...strip, ...patch }],
+    controls: [{ id: "map", kind: "map", label: "Spot map", styles: { a: {} }, zoom: { min: 0, max: 10, initial: 2 }, markers: [{ id: "x", lat: 1, lon: 2, style: "a" }], ...patch }],
   })
-  assert.deepEqual(violations(scene({})), [])
-  assert.deepEqual(violations(scene({ fixed: true })), ["stretch: a zoom strip is fixed, and has to scroll with the scene"])
-  assert.deepEqual(violations(scene({ event: undefined })), ["stretch: a zoom strip sends no event"])
-  assert.deepEqual(violations(scene({ min: 2, max: 2 })), ["stretch: a zoom strip whose factors are 2 to 2 has nothing to zoom to"])
-  assert.deepEqual(violations(scene({}, false)), ["stretch: a zoom strip is in a scene that does not scroll"])
-  assert.deepEqual(violations({ values: {}, strings: {}, layers: [{ id: "chrome", fixed: true }], controls: [] }), ["chrome is fixed in a scene that does not scroll"])
+  assert.deepEqual(violations(map({})), [])
+  assert.deepEqual(violations(map({ markers: [{ id: "x", lat: 1, lon: 2 }, { id: "x", lat: 1, lon: 2 }] })), ["map: two markers are named x"])
+  assert.deepEqual(violations(map({ markers: [{ id: "x", lat: 91, lon: 2 }] })), ["map: the marker x is not on the Earth"])
+  assert.deepEqual(violations(map({ markers: [{ id: "x", lat: 1, lon: 2, style: "b" }] })), ["map: the marker x takes the style b, which the map has not got"])
+  assert.deepEqual(violations(map({ zoom: { min: 0, max: 10, initial: 11 } })), ["map: it opens at zoom 11, outside 0 to 10"])
 })
 
 test("the map is as the app wants it, on every size of pane, with spots and without, and after each thing that can be done to it", async () => {
@@ -90,18 +87,15 @@ test("the map is as the app wants it, on every size of pane, with spots and with
       for (const [id, action, extra] of [
         ["band", "filter", { text: "40m" }],
         ["band", "filter", { text: "" }],
-        ["dot:A1A", "pick", {}],
-        ["zoomIn", "zoomIn", {}],
-        ["stretch", "stretch", { value: 1.3 }],
-        ["list", "scrolled", { value: 40 }],
+        ["map", "pick", { layer: "dot:A1A" }],
+        ["map", "map", { gesture: "zoom", value: 7 }],
+        ["map", "map", { gesture: "pan", at: { x: 0, y: 0, lat: -33.9, lon: 151.2 } }],
         ["region", "region", { text: "europe" }],
         ["region", "region", { text: "world" }],
-        ["panUp", "panUp", {}],
-        ["panDown", "panDown", {}],
+        ["map", "map", { gesture: "reset" }],
         ["region", "region", { text: "usa" }],
-        ["panDown", "panDown", {}],
-        ["zoomOut", "zoomOut", {}],
-      ] as const) {
+        ["log", "log", {}],
+      ] as [string, string, object][]) {
         await p.event(id, action, extra)
         assert.deepEqual(violations(await p.render()), [], `the map at ${label} after ${action}`)
       }
