@@ -144,6 +144,10 @@ export function shiftText(kHz: number): string {
 
 export const AMSAT_STATUS_URL = "https://www.amsat.org/status/"
 
+/// The page the AMSAT status line opens: the satellite's own where we know one, AMSAT's status page otherwise.
+export const statusPageFor = (satellite: Satellite): { label: string; url: string } =>
+  satellite.info.links?.find((l) => /^https?:\/\//i.test(l.url)) ?? { label: "AMSAT status reports", url: AMSAT_STATUS_URL }
+
 /// Where to read more: what we know of the bird, then AMSAT's status page.
 export function linksFor(satellite: Satellite): { label: string; url: string }[] {
   return [...(satellite.info.links ?? []), { label: "AMSAT status reports", url: AMSAT_STATUS_URL }]

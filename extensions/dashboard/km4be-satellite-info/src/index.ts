@@ -30,7 +30,9 @@ import { clock, minElevation, passCells, table, upcomingPasses } from "./passes.
 import { cleanCall, cleanGrid, defaultCall, labelOf, loadSatNames, namesFor, problemWith, sendReport, summaryOf } from "./report.ts"
 import type { Report } from "./report.ts"
 import type { Cells, SatellitePass } from "./passes.ts"
-import { linksFor } from "./radio.ts"
+import { linksFor, statusPageFor } from "./radio.ts"
+import { DWELL_API, OPEN_URL_API, supports } from "./api.ts"
+import { MAP_EVENT } from "./map.ts"
 import { SCRUB_VALUE } from "./scrub.ts"
 import { DopplerTracker, uplinkOptions } from "./tracking.ts"
 import { RotatorTracker, rotatorOptions } from "./rotor.ts"
@@ -54,6 +56,7 @@ import { statusFor, statusHours, statusLines } from "./status.ts"
 import type { Kind, StatusRow } from "./status.ts"
 import {
   MAX_ROWS,
+  STATUS_PAGE,
   buildDetailScene,
   buildReportScene,
   buildScene,
@@ -106,7 +109,7 @@ interface PaneState {
   scroll: number
   utc: boolean
   /// The pass the detail view shows: its satellite and when it ends.
-  detail?: { name: string; los: number; tab: Tab }
+  detail?: { name: string; los: number; tab: Tab; mapAt?: { lat: number; lon: number } | null }
 }
 
 /// Doppler tracking: one for the whole extension, since there is one logging radio. It runs on a timer of its own, once a
@@ -662,7 +665,15 @@ async function snapshot(args: PanelRenderArgs, ctx: HookContext): Promise<View> 
         tab === "report" ? "radio" : tab,
         themeOf(args.environment?.colors),
         statusLines(statusFor(ready.reports, pass.satellite), ready.hours, now, state.utc),
-        { countdown: countdownOn(args.config), compact, pane: paneOf(args), skyPercent: skyPercent(args.config), mapFull: args.config?.mapDetail === "full" },
+        {
+          countdown: countdownOn(args.config),
+          compact,
+          pane: paneOf(args),
+          skyPercent: skyPercent(args.config),
+          mapFull: args.config?.mapDetail === "full",
+          mapDwell: supports(ctx, DWELL_API),
+          mapAt: state.detail.mapAt ?? null,
+        },
       )
       detail.tracking = await trackingView(name, los, tab === "radio")
       detail.columns = wrapColumns(args, compact)
@@ -914,6 +925,7 @@ export const PassesPanel: PanelHook = {
     const page = event.action.startsWith("tab-") ? event.action.slice(4) : event.action === "tab" ? event.text : undefined
     if (page && state.detail && (page === "sky" || page === "map" || page === "radio" || page === "report")) {
       state.detail.tab = page
+      state.detail.mapAt = null
       return stay()
     }
     if (state.view === "detail" && state.detail?.tab === "report" && REPORT_ACTIONS.includes(event.action)) return reportEvent(args, ctx, state)
@@ -960,6 +972,27 @@ export const PassesPanel: PanelHook = {
           runTracking()
         }
       } else if (rotor.isTracking(state.detail.name, state.detail.los)) stopTracking("rotor")
+    }
+    // A tap on the map, or a mouse pointer resting on it: the moment of the pass under it is marked and said under the map.
+    // The pointer moving on, or a tap off the track, takes it away. A zoom or a pan leaves it.
+    if (event.action === MAP_EVENT && state.detail) {
+      const at = event.at
+      if (event.gesture === "dwellEnd") state.detail.mapAt = null
+      else if ((event.gesture === undefined || event.gesture === "dwell") && at && typeof at.lat === "number" && typeof at.lon === "number") {
+        state.detail.mapAt = { lat: at.lat, lon: at.lon }
+      } else return stay()
+      return patchOf(await snapshot(args, ctx))
+    }
+    // The AMSAT status line's button: the satellite's own page, opened at once where the app can (API 31), and offered in a
+    // dialog with a link where it cannot.
+    if (event.action === STATUS_PAGE && state.detail) {
+      const { satellites } = await loadCatalog(ctx, nowMillis(args))
+      const satellite = satellites.find((s) => s.name === state.detail?.name)
+      if (!satellite) return stay()
+      const page = statusPageFor(satellite)
+      if (supports(ctx, OPEN_URL_API)) return { ...stay(), openUrl: page.url }
+      await host.showMessage({ presentation: "dialog", title: `${satellite.name} on the web`, text: page.label, actions: [{ type: "link", label: "Open", url: page.url }] })
+      return stay()
     }
     if (event.action === "links" && state.detail) {
       const { satellites } = await loadCatalog(ctx, nowMillis(args))

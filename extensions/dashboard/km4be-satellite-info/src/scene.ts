@@ -441,6 +441,8 @@ export function buildScene(m: Model): PanelScene {
 export const timeKey = (i: number): string => `time${i}`
 export const radioKey = (i: number): string => `radio${i}`
 export const statusKey = (i: number): string => `status${i}`
+/// The button by the AMSAT status lines that opens the satellite's page, and its action.
+export const STATUS_PAGE = "statusPage"
 
 /// What the detail scene's text controls and choices hold: the Sky tab and the Radio
 /// tab have different lines, so only the shown tab's are named.
@@ -450,7 +452,10 @@ export function detailStrings(d: DetailModel): Record<string, string> {
     strings[key] = text
   }
   if (d.tab === "sky") d.times.forEach((line, i) => (strings[timeKey(i)] = line))
-  else if (d.tab === "map") put("mapKey", mapKeyText(d))
+  else if (d.tab === "map") {
+    put("mapKey", mapKeyText(d))
+    if (d.map) put("mapPick", d.mapPick ?? "")
+  }
   else {
     d.status.forEach((line, i) => put(statusKey(i), line))
     d.radio.forEach((line, i) => put(radioKey(i), line))
@@ -616,7 +621,8 @@ export function buildDetailScene(d: DetailModel): PanelScene {
   }
 
   if (d.tab === "map") {
-    if (d.map) controls.push(d.map)
+    // Under the map, the moment picked on its track: a line short enough to stay one.
+    if (d.map) controls.push(d.map, { id: "mapPick", kind: "nativeText", label: "Picked on the track", value: "mapPick", style: "label" })
     // The caption is a text control a line long, so a long one is a run of words the app wraps.
     const caption = proseOf("mapKey", mapKeyText(d), "What the map shows", "label", d.columns)
     controls.push(...caption.controls)
@@ -629,7 +635,7 @@ export function buildDetailScene(d: DetailModel): PanelScene {
       layers: [],
       controls,
       layout: {
-        column: [...head, ...(d.map ? [{ control: "passMap", flex: 1 }] : [{ spacer: 1 }]), caption.node],
+        column: [...head, ...(d.map ? [{ control: "passMap", flex: 1 }, { control: "mapPick" }] : [{ spacer: 1 }]), caption.node],
         padding: dense.padding,
         spacing: dense.gap,
         crossAxisAlignment: "stretch",
@@ -650,6 +656,13 @@ export function buildDetailScene(d: DetailModel): PanelScene {
     ...head.map((node): Child => ({ node, height: dense.headRow })),
     ...d.status.flatMap((line, i) => texts(statusKey(i), line, i ? "Latest AMSAT report" : "AMSAT status reports", undefined)),
   ]
+  // The AMSAT status lines open the satellite's page with one tap: a button at the end of the first, as text cannot be tapped.
+  const first = children[head.length]
+  if (first && d.status[0]) {
+    controls.push({ id: STATUS_PAGE, kind: "nativeButton", label: "Open the satellite's page", icon: "open-in-new", variant: "icon", event: STATUS_PAGE })
+    first.node = { row: [{ ...first.node, flex: 1 }, { control: STATUS_PAGE, width: dense.button, height: Math.min(dense.button, dense.headRow + 8) }], spacing: dense.gap, crossAxisAlignment: "center" }
+    first.height = Math.max(first.height, Math.min(dense.button, dense.headRow + 8))
+  }
   controls.push(
     { id: "track", kind: "nativeSwitch", label: "Track Doppler", value: "track", event: "track" },
     { id: "uplinkRadio", kind: "nativeDropdown", label: "Uplink on", value: "uplinkRadio", event: "uplinkRadio", options: uplinks, disabled: uplinks.length < 2 },
