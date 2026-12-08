@@ -1,15 +1,15 @@
 // Copyright ©️ 2026 km4be
 // SPDX-License-Identifier: MIT
 //
-// The pane as a laid-out scene: the band and region dropdowns over the map, a line saying how many stations there are, the map,
+// The pane as a laid-out scene: the band dropdown and a line saying how many stations there are over the map, the map,
 // and under it who is picked and the button to log them. The map is the app's own map control (extension API 25): a real map that
 // the operator drags and pinches, which the app redraws with no call back to the extension. Each station is a marker on it, colored
 // by band, that sends `pick` when it is tapped.
 
 import type { PanelScene, PanelSceneControl } from "@ham2k/extension-sdk"
 
-import { MAX_ZOOM, REGIONS } from "./geo.ts"
-import type { Camera, Size } from "./geo.ts"
+import { MAX_ZOOM } from "./geo.ts"
+import type { Camera } from "./geo.ts"
 import { BAND_COLORS, BANDS } from "./spots.ts"
 import type { MapSpot } from "./spots.ts"
 
@@ -22,40 +22,17 @@ export const BAND_WIDTH = 124
 /// The map takes up to 4,096 markers; this many stations, the newest, is plenty and keeps a phone quick.
 export const MAX_DOTS = 1000
 
-/// What one line of the host's own text takes, with the operator's text scaling.
-export interface Lines {
-  label: number
-  body: number
-}
-
-export const DEFAULT_LINES: Lines = { label: 18, body: 20 }
-
-export function linesOf(environment: { typography?: { label?: { scaledFontSize: number }; body?: { scaledFontSize: number } } } | undefined): Lines {
-  const line = (face: { scaledFontSize: number } | undefined, fallback: number) => (face && face.scaledFontSize > 0 ? Math.ceil(face.scaledFontSize * 1.4) : fallback)
-  return { label: line(environment?.typography?.label, DEFAULT_LINES.label), body: line(environment?.typography?.body, DEFAULT_LINES.body) }
-}
-
-/// About how much of the pane the map gets: all of it but the controls over and under it. Only used to pick a zoom that fits a
-/// region; the layout itself gives the map whatever is left.
-export function mapSizeOf(pane: Size, lines: Lines): Size {
-  const over = PAD + DROPDOWN_HEIGHT + GAP + lines.label + GAP
-  const under = GAP + lines.body * 2 + GAP + BUTTON_HEIGHT + PAD
-  return { width: Math.max(80, pane.width - 2 * PAD), height: Math.max(80, pane.height - over - under) }
-}
-
 /// What the app draws under the stations. Every pan and zoom redraws it all on a phone, and the state and province lines, the grid
-/// of latitude and longitude and the night shading are what make that slow, so by default they are left out: the coast and the
-/// country borders show the way. `full` puts them back. (The same choice as Satellite Info's map.)
+/// of latitude and longitude are what make that slow, so by default they are left out: the coast and the
+/// country borders show the way. `full` puts them back. The night shading is off in both: it slowed the map to a crawl.
 export const MAP_UNDER_FAST = { grayline: false, divisions: "#00000000", graticule: "#00000000" }
-export const MAP_UNDER_FULL = { grayline: true }
+export const MAP_UNDER_FULL = { grayline: false }
 
 export interface MapModel {
-  lines: Lines
   /// The stations to draw, newest first, and the one picked.
   spots: MapSpot[]
   selected: string
   band: string
-  region: string
   /// Where the view is: the operator's own, kept from their last pan and zoom, or where the map opens.
   camera: Camera
   /// The operator's place, a marker of its own, when the operation has a grid.
@@ -118,15 +95,6 @@ export function buildScene(m: MapModel): PanelScene {
       event: "filter",
       options: [{ label: "All bands", value: "all" }, ...BANDS.map((b) => ({ label: b, value: b }))],
     },
-    {
-      id: "region",
-      kind: "nativeDropdown",
-      label: "Region",
-      value: "region",
-      event: "region",
-      placeholder: "Custom view",
-      options: REGIONS.map((r) => ({ label: r.label, value: r.value })),
-    },
     { id: "summary", kind: "nativeText", label: "Stations shown", value: "summary", style: "label", align: "start" },
     mapControl(m),
     // The app sets a text control on one line, so the details are two of them.
@@ -145,8 +113,7 @@ export function buildScene(m: MapModel): PanelScene {
     controls,
     layout: {
       column: [
-        { row: [{ control: "band", width: BAND_WIDTH }, { control: "region", flex: 1 }], spacing: PAD, crossAxisAlignment: "center", height: DROPDOWN_HEIGHT },
-        { control: "summary" },
+        { row: [{ control: "band", width: BAND_WIDTH }, { control: "summary", flex: 1 }], spacing: PAD, crossAxisAlignment: "center", height: DROPDOWN_HEIGHT },
         { control: MAP_ID, flex: 1 },
         { control: "details" },
         { control: "where" },
@@ -160,4 +127,4 @@ export function buildScene(m: MapModel): PanelScene {
 }
 
 /// The scene's words, which an event's answer sends back as they are now.
-export const stringsOf = (m: MapModel): Record<string, string> => ({ band: m.band, region: m.region, summary: m.summary, details: m.details[0], where: m.details[1] })
+export const stringsOf = (m: MapModel): Record<string, string> => ({ band: m.band, summary: m.summary, details: m.details[0], where: m.details[1] })

@@ -90,10 +90,7 @@ test("the map is as the app wants it, on every size of pane, with spots and with
         ["map", "pick", { layer: "dot:A1A" }],
         ["map", "map", { gesture: "zoom", value: 7 }],
         ["map", "map", { gesture: "pan", at: { x: 0, y: 0, lat: -33.9, lon: 151.2 } }],
-        ["region", "region", { text: "europe" }],
-        ["region", "region", { text: "world" }],
         ["map", "map", { gesture: "reset" }],
-        ["region", "region", { text: "usa" }],
         ["log", "log", {}],
       ] as [string, string, object][]) {
         await p.event(id, action, extra)

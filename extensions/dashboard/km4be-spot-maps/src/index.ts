@@ -16,10 +16,10 @@ import type { HookContext, JSONValue, PanelContent, PanelDescriptor, PanelHook, 
 
 import manifest from "../manifest.json" with { type: "json" }
 import { loadBoard } from "./board.ts"
-import { homeCamera, homePlace, MAX_ZOOM, regionCamera } from "./geo.ts"
-import type { Camera, Size } from "./geo.ts"
+import { homeCamera, homePlace, MAX_ZOOM } from "./geo.ts"
+import type { Camera } from "./geo.ts"
 import { PREVIEW_SVG } from "./preview.ts"
-import { buildScene, DOT_PREFIX, linesOf, MAP_ID, mapSizeOf, stringsOf } from "./scene.ts"
+import { buildScene, DOT_PREFIX, MAP_ID, stringsOf } from "./scene.ts"
 import type { MapModel } from "./scene.ts"
 import { detailsLine, filterBand, summary } from "./spots.ts"
 
@@ -40,13 +40,11 @@ export function maxAgeMinutes(config: Record<string, JSONValue> | undefined): nu
   return typeof v === "number" && Number.isFinite(v) && v >= 1 ? Math.min(240, Math.max(5, Math.floor(v))) : DEFAULT_MAX_AGE
 }
 
-/// What each pane is showing: its band filter, the station picked, the region asked for, and where the operator last left the
+/// What each pane is showing: its band filter, the station picked, and where the operator last left the
 /// map. Per placement, and lost on a restart, which only puts them back to All, none and where the map opens.
 interface PaneState {
   band: string
   selected: string
-  /// The region chosen from the dropdown, or "" for where the map opens: the operator's place, or the world.
-  region: string
   /// Where the operator panned and zoomed to since, given back to the map so that a render leaves it there. A reset forgets it.
   view?: Camera
 }
@@ -54,27 +52,16 @@ const stateByPane = new Map<string, PaneState>()
 const paneState = (args: PanelRenderArgs): PaneState => {
   const id = args.instanceId ?? args.panelKey
   let state = stateByPane.get(id)
-  if (!state) stateByPane.set(id, (state = { band: "all", selected: "", region: "" }))
+  if (!state) stateByPane.set(id, (state = { band: "all", selected: "" }))
   return state
 }
 
 const nowMillis = (args: PanelRenderArgs) => args.clock?.realNowMillis ?? Date.now()
 
-/// The pane's size, or what a phone is when the host does not say.
-const paneOf = (args: PanelRenderArgs): Size => {
-  const e = args.environment
-  return e && e.width > 0 && e.height > 0 ? { width: e.width, height: e.height } : { width: 360, height: 560 }
-}
-
 const operationUuid = (args: PanelRenderArgs): string | undefined => (typeof args.operation?.uuid === "string" ? args.operation.uuid : undefined)
-
-/// Where the map opens, before the operator moves it: the region chosen, or their place, or the world.
-const openingCamera = (args: PanelRenderArgs, state: PaneState): Camera =>
-  (state.region && regionCamera(mapSizeOf(paneOf(args), linesOf(args.environment)), state.region)) || homeCamera(args.operation?.grid)
 
 /// Everything the scene reads, so that a render and an event's answer come from the same place.
 async function snapshot(args: PanelRenderArgs, ctx: HookContext): Promise<MapModel> {
-  const lines = linesOf(args.environment)
   const state = paneState(args)
   const now = nowMillis(args)
 
@@ -89,13 +76,10 @@ async function snapshot(args: PanelRenderArgs, ctx: HookContext): Promise<MapMod
     : "This app does not share its spots with the map."
   const home = homePlace(args.operation?.grid)
   return {
-    lines,
     spots: shown,
     selected: state.selected,
     band: state.band,
-    // Once the operator has moved the map, it shows a view of their own, not the region.
-    region: state.view ? "" : state.region,
-    camera: state.view ?? openingCamera(args, state),
+    camera: state.view ?? homeCamera(args.operation?.grid),
     ...(home ? { home } : {}),
     full: args.config?.mapDetail === "full",
     summary: said,
@@ -142,7 +126,7 @@ export const SpotMapPanel: PanelHook = {
             key: "mapDetail",
             fieldType: "select",
             label: "Map detail",
-            description: "Fast draws the coasts and country borders. Full adds state lines, a grid and night shading, and can be slow to pan on a phone.",
+            description: "Fast draws the coasts and country borders. Full adds state lines and a grid, and can be slow to pan on a phone.",
             options: [
               { label: "Fast", value: "fast" },
               { label: "Full", value: "full" },
@@ -167,14 +151,10 @@ export const SpotMapPanel: PanelHook = {
     // The map come to rest after a pan or a zoom: kept, and given back as the map's own view, so that the renders that follow leave
     // it where the operator put it. Its whole-map button forgets it, back to where the map opens.
     if (event.controlId === MAP_ID && event.action === "map") {
-      const was = state.view ?? openingCamera(args, state)
+      const was = state.view ?? homeCamera(args.operation?.grid)
       if (event.gesture === "zoom" && finite(event.value)) state.view = { ...was, zoom: Math.max(0, Math.min(MAX_ZOOM, event.value)) }
       if (event.gesture === "pan" && finite(event.at?.lat) && finite(event.at?.lon)) state.view = { ...was, lat: event.at.lat, lon: event.at.lon }
       if (event.gesture === "reset") state.view = undefined
-    }
-    if (event.action === "region" && event.text !== undefined) {
-      state.region = regionCamera({ width: 1, height: 1 }, event.text) ? event.text : ""
-      state.view = undefined
     }
     if (event.action === "log") await logStation(args, ctx)
 
