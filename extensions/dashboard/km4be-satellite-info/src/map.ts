@@ -6,8 +6,10 @@
 // where it rises and sets for you; where it is now, with the circle of ground it can be heard from;
 // and you. The app draws the map, and zooms and pans it, with no call back to the extension.
 
-import type { PanelSceneControl } from "@ham2k/extension-sdk"
+import type { PanelSceneControl, PanelSceneMapCircle } from "@ham2k/extension-sdk"
 
+import type { CoverageMode } from "./coverage.ts"
+import { passCoverageCircles } from "./coverage.ts"
 import type { Observer, Pass } from "./orbit.ts"
 import { compass, footprintKm, lookAt, subPoint } from "./orbit.ts"
 import type { SkyColors } from "./sky.ts"
@@ -101,10 +103,12 @@ export interface MapOptions {
   dwell?: boolean
   /// The moment picked, marked on the track.
   picked?: TrackPoint | null
+  /// Who can work you on the pass: not drawn, or faint circles along it that add up to darker ground where they share the satellite with you longer.
+  coverage?: CoverageMode
 }
 
 export function passMap(satrec: SatRec, observer: Observer, pass: Pass, now: number, colors: SkyColors, text: string, options: MapOptions | boolean = {}): PanelSceneControl {
-  const { full = false, dwell = false, picked = null } = typeof options === "boolean" ? { full: options } : options
+  const { full = false, dwell = false, picked = null, coverage = "off" } = typeof options === "boolean" ? { full: options } : options
   const during = groundTrack(satrec, pass.aos, pass.los)
   // The dashed track is how the satellite gets to the pass: from where it is now, so that its dot is the line's start, to
   // where the pass begins, as far back as it reaches. Under way, or after, there is none; and none runs on past the pass.
@@ -126,7 +130,9 @@ export function passMap(satrec: SatRec, observer: Observer, pass: Pass, now: num
     ...(here ? [{ id: "sat", lat: +here.lat.toFixed(3), lon: +here.lon.toFixed(3), style: "sat" }] : []),
     ...(picked ? [{ id: "picked", lat: picked.lat, lon: picked.lon, style: "picked" }] : []),
   ]
-  const circles = here ? [{ id: "footprint", at: "sat", km: Math.round(footprintKm(here.altKm)), color: colors.path, fill: faded(colors.path), width: 1.5 }] : []
+  // The area is drawn first, so the circle of ground the satellite can be heard from now is over it.
+  const circles: PanelSceneMapCircle[] = [...passCoverageCircles(satrec, pass, coverage)]
+  if (here) circles.push({ id: "footprint", at: "sat", km: Math.round(footprintKm(here.altKm)), color: colors.path, fill: faded(colors.path), width: 1.5 })
 
   return {
     id: "passMap",
@@ -154,3 +160,6 @@ export function passMap(satrec: SatRec, observer: Observer, pass: Pass, now: num
 
 /// The line under the map that says what is on it.
 export const MAP_KEY = "Solid while it is above your horizon, from the green dot to the red. The ringed dot is where it is now, and the shaded circle is where it can be heard from."
+/// What the teal area is, when it is drawn.
+const COVERAGE_TEXT = "The teal area is where stations can work you during this pass, darker where they share it with you longer."
+export const COVERAGE_KEY: Record<CoverageMode, string> = { off: "", fine: COVERAGE_TEXT, coarse: COVERAGE_TEXT }

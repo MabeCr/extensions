@@ -146,3 +146,54 @@ test("Log this pass tags each new contact once with the satellite, its uplink an
   assert.equal(drafts.length, 5, "nothing is tagged once the operator has left the pass")
   assert.ok(!(await render()).scene.strings.hint?.startsWith("Now Logging"))
 })
+
+test("while the logging radio works split, Now Logging tags the satellite and leaves the frequency and mode to the radio", async () => {
+  forgetAll()
+  const drafts: { patch: Record<string, unknown> }[] = []
+  const ext = await loadExtension(() => import("./index.ts"), {
+    hostCalls: {
+      ...datasetCalls().hostCalls,
+      getLocation: () => null,
+      kvGet: () => null,
+      kvSet: () => undefined,
+      readRadio: () => ({ id: "705", name: "IC-705", status: "connected", stale: false, problem: null, frequencyHz: 436_888_000, mode: "FM", opStyle: "split", modes: ["FM"], powerWatts: 5, transmitting: false, meters: {}, canTune: true }),
+      updateDraft: (params) => (drafts.push(params as never), { accepted: true }),
+      fyiPost: () => undefined,
+      fyiClear: () => undefined,
+      setSettings: () => undefined,
+      fetch: (params) => {
+        const url = String(params.url)
+        return url === LIST_URL
+          ? { status: 200, body: JSON.stringify(LIST) }
+          : url === ELEMENTS_URL
+            ? { status: 200, body: JSON.stringify(ELEMENTS) }
+            : url === statusUrl(24)
+              ? { status: 200, body: JSON.stringify(SUMMARY) }
+              : { status: 404, body: "" }
+      },
+    },
+  })
+  const place = (await findPlace({ grid: "EL95vs" }, undefined, t0))!
+  const pass = nextPasses(buildCatalog(parseList(LIST), parseElements(ELEMENTS), {}), place, t0 + 3_600_000, 10)[0]
+  const at = pass.aos + 60_000
+  const args = (extra: Record<string, unknown> = {}) => ({
+    panelKey: "passes",
+    instanceId: "log",
+    operation: { uuid: "op-1" },
+    qso: { their: { call: "K1ABC" }, refs: [] },
+    qsoCount: 0,
+    reason: "",
+    config: { grid: "EL95vs", utc: true, minElevation: 0 },
+    clock: { nowMillis: at, realNowMillis: at },
+    ...extra,
+  })
+  const render = async () => (await ext.runHook("panel", "render", args(), { ctx })) as { scene: Scene }
+  const event = (controlId: string, action: string) => ext.runHook("panel", "onEvent", { ...args(), event: { controlId, action, phase: "activate", sequence: 1 } }, { ctx })
+  const list = await render()
+  await event(list.scene.controls.find((c) => c.id.startsWith(`open:${pass.satellite.name}`))!.id, "open")
+  await event("logPass", "logPass")
+  assert.equal(drafts.length, 1)
+  assert.ok((drafts[0].patch.refs as { type: string }[]).some((r) => r.type === "satellite"))
+  assert.equal(drafts[0].patch.freq, undefined)
+  assert.equal(drafts[0].patch.mode, undefined)
+})

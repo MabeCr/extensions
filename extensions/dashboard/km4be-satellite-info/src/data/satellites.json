@@ -61,6 +61,15 @@
     "beaconMHz": 435.605,
     "links": [{ "label": "AMSAT page for RS-44", "url": "https://www.amsat.org/two-way-satellites/rs-44/" }]
   },
+  "SO-131": {
+    "add": true,
+    "norad": 101101,
+    "modulation": "fm",
+    "uplinks": [{ "mode": "fm", "lowerMHz": 145.925, "upperMHz": 145.925 }],
+    "downlinks": [{ "mode": "fm", "lowerMHz": 436.888, "upperMHz": 436.888 }],
+    "tips": "No tone. 200 bps telemetry on the downlink can cut in.",
+    "links": [{ "label": "SatNOGS page for SO-131", "url": "https://db.satnogs.org/satellite/AZNB-1972-1511-6151-8557" }]
+  },
   "SO-50": {
     "ctcssHz": 67,
     "tips": "Arm first: a 2 s carrier at 74.4 Hz starts a 10 min timer.",

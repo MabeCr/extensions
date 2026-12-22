@@ -5,10 +5,10 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import manifest from "../manifest.json" with { type: "json" }
-import { ELEMENTS_URL, LIST_CATEGORY, LIST_URL, loadCatalog, noradOf, ORBITS_CATEGORY, parseList } from "./data.ts"
+import { addedSatellites, ELEMENTS_URL, LIST_CATEGORY, LIST_URL, loadCatalog, noradOf, ORBITS_CATEGORY, parseList, SATNOGS_CATEGORY } from "./data.ts"
 import { datasetCalls } from "./datasetTesting.ts"
 import type { Downloaded } from "./datasetTesting.ts"
-import { listFile, orbitsFile } from "./datasets.ts"
+import { listFile, orbitsFile, satnogsFiles } from "./datasets.ts"
 import { AO7, ELEMENTS, LIST } from "./fixtures.ts"
 import { forgetAll } from "./memory.ts"
 import { loadExtension } from "./sdkGapTesting.ts"
@@ -25,7 +25,7 @@ async function catalogFrom(files: Downloaded, extra: Record<string, (params: Rec
 test("the two datasets are the app's: registered, declared, and pointed at the same two files as before", async () => {
   const ext = await loadExtension(() => import("./index.ts"), {})
   const keys = ext.hooks.filter((h) => h.category === "dataFile").map((h) => (h.hook as { key: string }).key)
-  assert.deepEqual(keys.sort(), [`${manifest.key}-list`, `${manifest.key}-orbits`])
+  assert.deepEqual(keys.sort(), [`${manifest.key}-list`, `${manifest.key}-orbits`, ...satnogsFiles().map((f) => f.key)].sort())
   assert.ok((manifest.hooks as string[]).includes("dataFile"), "the manifest says it has them")
   assert.equal(listFile.url, LIST_URL)
   assert.equal(orbitsFile.url, ELEMENTS_URL)
@@ -59,7 +59,7 @@ test("an element set is a row by NORAD number that keeps the whole set, and one 
 
 test("the catalog is what the app has downloaded: every satellite listed, and an orbit for each that has one", async () => {
   const { catalog } = await catalogFrom({ list: LIST, orbits: ELEMENTS })
-  assert.equal(catalog.satellites.length, parseList(LIST).length)
+  assert.equal(catalog.satellites.length, parseList(LIST).length + addedSatellites().length, "and the ones we add")
   const tracked = catalog.satellites.filter((s) => s.omm).map((s) => s.name)
   assert.ok(tracked.length >= 2)
   const ao7 = catalog.satellites.find((s) => s.name === "AO-7")!
@@ -72,7 +72,7 @@ test("the orbits' age is when their newest element set was made, which is what s
   assert.equal(catalog.elementsAt, Date.parse("2026-10-06T20:57:22.256Z"), "the epoch is UTC though it is written without a zone")
   const { catalog: none } = await catalogFrom({ list: LIST, orbits: null })
   assert.equal(none.elementsAt, 0)
-  assert.equal(none.satellites.length, parseList(LIST).length, "the list is shown with its frequencies and no passes while the orbits are on their way")
+  assert.equal(none.satellites.length, parseList(LIST).length + addedSatellites().length, "the list is shown with its frequencies and no passes while the orbits are on their way")
   assert.ok(none.satellites.every((s) => !s.omm))
 })
 
@@ -91,9 +91,12 @@ test("nothing downloaded yet is an empty catalog, and so is a host that cannot b
 
 test("an orbit is asked for once for each satellite that has a NORAD number, by that number, our corrections applied", async () => {
   const { datasets } = await catalogFrom({ list: LIST, orbits: ELEMENTS })
-  const asked = datasets.calls.filter((c) => c.startsWith("one ")).map((c) => c.split(" ")[2])
-  const wanted = [...new Set(parseList(LIST).flatMap((s) => noradOf(s) ?? []))].map(String)
+  const asked = datasets.calls.filter((c) => c.startsWith(`one ${ORBITS_CATEGORY} `)).map((c) => c.split(" ")[2])
+  const added = addedSatellites().flatMap((s) => s.norad ?? []).map(String)
+  const wanted = [...new Set([...parseList(LIST).flatMap((s) => noradOf(s) ?? []).map(String), ...added])]
   assert.deepEqual(asked.sort(), wanted.sort())
+  const satnogs = datasets.calls.filter((c) => c.startsWith(`one ${SATNOGS_CATEGORY} `)).map((c) => c.split(" ")[2])
+  assert.deepEqual(satnogs.sort(), added.sort(), "and SatNOGS only for the ones we add")
   assert.equal(new Set(asked).size, asked.length, "none twice")
   assert.equal(datasets.calls.filter((c) => c === `all ${LIST_CATEGORY}`).length, 1)
 })

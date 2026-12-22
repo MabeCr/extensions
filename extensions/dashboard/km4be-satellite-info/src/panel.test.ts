@@ -92,7 +92,7 @@ test("the panel is a scene of controls, with its settings and a minute's tick", 
   const p = await panel()
   const d = await p.descriptor()
   assert.deepEqual(d.on, ["tick:60"])
-  assert.deepEqual(d.form.map((f) => f.key), ["minElevation", "grid", "statusHours", "utc", "density", "listSeconds", "skySize", "countdown", "mapDetail", "alerts", "bandLabels", "alertsFavorites", "alertLead"])
+  assert.deepEqual(d.form.map((f) => f.key), ["minElevation", "grid", "statusHours", "utc", "density", "listSeconds", "skySize", "countdown", "mapDetail", "mapCoverage", "alerts", "bandLabels", "alertsFavorites", "alertLead"])
   const { kind, scene } = await p.render(cfg, t0)
   assert.equal(kind, "scene")
   // The list is drawn as text in one monospaced face: the titles and the five rows, each with a hit area over it.
@@ -128,7 +128,7 @@ test("the device's location is used, rounded to its grid square", async () => {
 test("a new install opens on All, and Favorites with nobody followed says how to follow one", async () => {
   const p = await panel()
   const { scene } = await p.render({ ...cfg, utc: true }, t0)
-  assert.match(scene.strings.header, /^EL95vs · min 10° · 2 of 4 satellites tracked$/)
+  assert.match(scene.strings.header, /^EL95vs · min 10° · 2 of 5 satellites tracked$/)
   assert.match(scene.strings.hint, /^(Next: \S+ in .+|\S+ up now, .+ left)/, "what is up and what is next")
   assert.equal(scene.strings.mode, "all")
   assert.deepEqual((scene.controls.find((c) => c.id === "mode") as unknown as { options: { value: string }[] }).options.map((o) => o.value), ["all", "favorites", "now"], "All on the left, and the sky of what is up now after the lists")
@@ -224,7 +224,7 @@ test("AMSAT's reports are cached, a failed one falls back to what is kept, and a
   assert.equal(p.fetched.length, 1, "still inside the cache window")
   offline = true
   const later = await p.render(cfg, t0 + 30 * 3_600_000)
-  assert.match(later.scene.strings.header, /2 of 4 satellites tracked/, "stale orbits are better than none")
+  assert.match(later.scene.strings.header, /2 of 5 satellites tracked/, "stale orbits are better than none")
 })
 
 test("Favorites with nobody followed is an empty page that says how to fill it, not everything", async () => {

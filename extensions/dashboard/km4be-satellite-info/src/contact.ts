@@ -164,6 +164,12 @@ export class ContactFiller {
     return patch
   }
 
+  /// Whether `patchAt` would look at this contact at all, so that the radio is asked about only for a contact still to tag.
+  wouldTag(now: number, key: string, operationUuid: string | undefined): boolean {
+    const tag = this.tagAt(now)
+    return !!tag && key !== this.done && !(tag.operationUuid && operationUuid && tag.operationUuid !== operationUuid)
+  }
+
   tagged(key: string): void {
     this.done = key
   }

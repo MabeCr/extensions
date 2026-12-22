@@ -16,6 +16,7 @@ import type { Satellite } from "./data.ts"
 import { satrecFromOmm } from "./orbit.ts"
 import type { Observer, Pass } from "./orbit.ts"
 import { clock } from "./passes.ts"
+import { freqText } from "./doppler.ts"
 import { liveDoppler, shiftText } from "./radio.ts"
 import { compass } from "./orbit.ts"
 import { ELEVATION_BOX, elevationText, HEADING_BOX, headingText, READOUT_BOXES, SCRUB_BOX, SKY_SIZE, skyXY } from "./sky.ts"
@@ -50,11 +51,13 @@ export function buildScrub(
   utc: boolean,
   textColor: string,
   markerColor: string,
+  /// The frequency at the satellite Doppler tracking follows, so the readout along the pass matches it; the middle otherwise.
+  downAtSatellite?: number | null,
 ): Scrub | null {
   if (!satellite.omm || track.length < 2) return null
   const satrec = satrecFromOmm(satellite.omm)
   const rest = track.length
-  const moments = track.map((p) => ({ p, xy: skyXY(p.azimuth, p.elevation), shift: liveDoppler(satellite, observer, p.at, satrec) }))
+  const moments = track.map((p) => ({ p, xy: skyXY(p.azimuth, p.elevation), shift: liveDoppler(satellite, observer, p.at, satrec, downAtSatellite) }))
   const idle = (texts: string[]) => [...texts, ""]
 
   const marker: PanelSceneLayer = {
@@ -84,13 +87,13 @@ export function buildScrub(
   const layers: PanelSceneLayer[] = [marker]
   if (moments.some((m) => m.shift?.down)) {
     layers.push(
-      text("scrubDnFreq", READOUT_BOXES[0], 0, moments.map((m) => (m.shift?.down ? `↓ ${m.shift.down.mhz.toFixed(4)}` : "")), "start"),
+      text("scrubDnFreq", READOUT_BOXES[0], 0, moments.map((m) => (m.shift?.down ? `↓ ${freqText(m.shift.down.mhz)}` : "")), "start"),
       text("scrubDnShift", READOUT_BOXES[0], 1, moments.map((m) => (m.shift?.down ? shiftText(m.shift.down.kHz) : "")), "start"),
     )
   }
   if (moments.some((m) => m.shift?.up)) {
     layers.push(
-      text("scrubUpFreq", READOUT_BOXES[1], 0, moments.map((m) => (m.shift?.up ? `↑ ${m.shift.up.mhz.toFixed(4)}` : "")), "end"),
+      text("scrubUpFreq", READOUT_BOXES[1], 0, moments.map((m) => (m.shift?.up ? `↑ ${freqText(m.shift.up.mhz)}` : "")), "end"),
       text("scrubUpShift", READOUT_BOXES[1], 1, moments.map((m) => (m.shift?.up ? shiftText(m.shift.up.kHz) : "")), "end"),
     )
   }

@@ -19,7 +19,8 @@ import type { AssistantHook, HookContext, JSONValue, ObserveArgs, PanelContent, 
 
 import manifest from "../manifest.json" with { type: "json" }
 import { expireStatus, loadCatalog, loadStatus } from "./data.ts"
-import { listFile, orbitsFile } from "./datasets.ts"
+import { coverageMode } from "./coverage.ts"
+import { listFile, orbitsFile, satnogsFiles } from "./datasets.ts"
 import type { Satellite } from "./data.ts"
 import { buildDetail, themeOf } from "./detail.ts"
 import type { DetailModel, Tab } from "./detail.ts"
@@ -34,7 +35,7 @@ import { linksFor, statusPageFor } from "./radio.ts"
 import { DWELL_API, OPEN_URL_API, supports } from "./api.ts"
 import { MAP_EVENT } from "./map.ts"
 import { SCRUB_VALUE } from "./scrub.ts"
-import { DopplerTracker, uplinkOptions } from "./tracking.ts"
+import { DopplerTracker, uplinkNote, uplinkOptions } from "./tracking.ts"
 import { RotatorTracker, rotatorOptions } from "./rotor.ts"
 import { ContactFiller, draftKey, tagDetail, tagOf } from "./contact.ts"
 import type { LoggingTag } from "./contact.ts"
@@ -232,12 +233,22 @@ let assistantSeen = false
 const LOGGING_KEY = "nowLogging"
 const LOGGING_FYI = "now-logging"
 
+/// Whether the logging radio is working split (extension API 34): then the app logs the uplink as the contact's frequency and
+/// the downlink as the one received, from the radio itself.
+async function loggingRadioSplit(): Promise<boolean> {
+  try {
+    return (await host.readRadio())?.opStyle === "split"
+  } catch {
+    return false
+  }
+}
+
 /// Tags the draft `qso`, when it is a new contact of the pass being logged. Answers whether it was changed. While Doppler
 /// tracking has the logging radio, the frequency and mode are left to it: a contact's frequency moves the radio, and the
-/// radio is on the downlink.
+/// radio is on the downlink. While the radio works split they are left to the radio, which has both sides right.
 async function logDraft(qso: Record<string, unknown> | undefined, qsoCount: number | undefined, operationUuid: string | undefined, now: number): Promise<boolean> {
   const key = draftKey(qso, qsoCount)
-  const patch = filler.patchAt(now, qso, key, operationUuid, !tracker.active)
+  const patch = filler.patchAt(now, qso, key, operationUuid, !tracker.active && !(filler.wouldTag(now, key, operationUuid) && (await loggingRadioSplit())))
   if (!patch) return false
   const fields = Object.keys(patch).map((k) => (k === "refs" ? "satellite" : k === "freq" ? "frequency" : k)).join(", ")
   try {
@@ -336,10 +347,14 @@ async function trackingView(name: string, los: number, radios: boolean): Promise
   const status = tracker.status()
   const mine = tracker.isTracking(name, los)
   let options: TrackingView["uplinkOptions"] = []
+  let note = ""
+  let split = false
   if (radios) {
     try {
       const [all, logging] = await Promise.all([host.listRadios(), host.readRadio()])
-      options = uplinkOptions(all ?? [], logging?.id ?? null)
+      options = uplinkOptions(all ?? [], logging, tracker.uplink ?? "")
+      note = uplinkNote(all ?? [], logging)
+      split = logging?.opStyle === "split"
     } catch {
       options = []
     }
@@ -359,10 +374,10 @@ async function trackingView(name: string, los: number, radios: boolean): Promise
   const now = Date.now() + clockSkew
   const current = filler.current(now)
   const fillMine = filler.isFilling(name, los)
-  const radioPart = tracker.active ? "" : " and the uplink frequency and mode"
+  const radioPart = tracker.active || split ? "" : " and the uplink frequency and mode"
   const offAssistant = fillMine && !assistantSeen ? " The Now Logging assistant has not run yet: check it is on under Settings › Application Preferences › Assistants. Until it runs, contacts are tagged only while this panel is showing." : ""
   const fillLine = fillMine && current
-    ? `${loggingLine(current)}. ${lastTagging ? `${lastTagging} ` : ""}Each new contact gets ${name}${radioPart}, until you tap Stop or go back to the passes. Change any contact as you like.${tracker.active ? " The frequency and mode are left to Doppler tracking." : ""}${offAssistant}`
+    ? `${loggingLine(current)}. ${lastTagging ? `${lastTagging} ` : ""}Each new contact gets ${name}${radioPart}, until you tap Stop or go back to the passes. Change any contact as you like.${tracker.active ? " The frequency and mode are left to Doppler tracking." : split ? " The radio is working split, so the frequency and mode are the radio's: the app logs the uplink as the contact's frequency and the downlink as the one received." : ""}${offAssistant}`
     : current
       ? `${loggingLine(current)}. Switch this on to log ${name} instead.`
       : `Gives each new contact during this pass ${name} as its satellite, as SAT ${name} does, with its uplink frequency and mode, so your exports carry SAT_NAME and PROP_MODE.`
@@ -370,7 +385,7 @@ async function trackingView(name: string, los: number, radios: boolean): Promise
   const offer = mine && !fillMine ? " Switch on Now Logging below to tag your contacts too." : ""
   const logLine = fillMine && current ? `${loggingLine(current)} · ${lastShort || "waiting for a contact"}${assistantSeen ? "" : " · assistant not running"}` : current ? `${loggingLine(current)} (another pass)` : ""
   const over = now > los
-  return { on: mine, line: line + offer, uplink: tracker.uplink ?? "", uplinkOptions: options, rotorOn: rotorMine, rotorLine, rotator: rotor.rotatorId, rotatorOptions: rotators, fillOn: fillMine, fillLine, logLine, logOver: over }
+  return { on: mine, line: line + offer, uplink: tracker.uplink ?? "", uplinkOptions: options, uplinkNote: note, rotorOn: rotorMine, rotorLine, rotator: rotor.rotatorId, rotatorOptions: rotators, fillOn: fillMine, fillLine, logLine, logOver: over }
 }
 
 /// What moves on each pane between its full draws, by placement (live.ts), and the one timer that moves it. An app that cannot
@@ -428,6 +443,8 @@ function followLive(args: PanelRenderArgs, view: View, layers: string[]): boolea
   const track = source.satellite.omm ? skyTrack(satrecFromOmm(source.satellite.omm), source.place, pass) : []
   const target = liveTarget(id, model.tab === "map" ? "map" : "sky", source.satellite, source.place, pass, track, themeOf(args.environment?.colors), layers)
   if (!target) return false
+  const [name, los] = [source.satellite.name, source.pass.los]
+  target.reading = () => tracker.readingFor(name, los)
   live.set(id, target)
   if (liveTimer === null) liveTimer = host.setInterval(() => void moveLive(), LIVE_EVERY_MS) || null
   return liveTimer !== null
@@ -671,8 +688,10 @@ async function snapshot(args: PanelRenderArgs, ctx: HookContext): Promise<View> 
           pane: paneOf(args),
           skyPercent: skyPercent(args.config),
           mapFull: args.config?.mapDetail === "full",
+          mapCoverage: coverageMode(args.config?.mapCoverage),
           mapDwell: supports(ctx, DWELL_API),
           mapAt: state.detail.mapAt ?? null,
+          ...(tracker.isTracking(name, los) ? { tracking: { tuned: tracker.tunedFor(name, los), reading: tracker.readingFor(name, los) } } : {}),
         },
       )
       detail.tracking = await trackingView(name, los, tab === "radio")
@@ -809,6 +828,18 @@ export const PassesPanel: PanelHook = {
             options: [
               { label: "Fast", value: "fast" },
               { label: "Full", value: "full" },
+            ],
+          },
+          {
+            type: "field",
+            key: "mapCoverage",
+            fieldType: "select",
+            label: "Contact area on the map",
+            description: "Shades in teal where stations can work you during a pass, darker where they share the satellite with you longer. Fine is smoothest; Coarse draws fewer circles, which is quicker on a phone; Off leaves it out.",
+            options: [
+              { label: "Fine", value: "fine" },
+              { label: "Coarse", value: "coarse" },
+              { label: "Off", value: "off" },
             ],
           },
           {
@@ -1032,6 +1063,7 @@ defineExtension({
     registerHook("assistant", { key: manifest.key, hook: NowLoggingAssistant })
     registerHook("dataFile", { key: listFile.key, hook: listFile })
     registerHook("dataFile", { key: orbitsFile.key, hook: orbitsFile })
+    for (const file of satnogsFiles()) registerHook("dataFile", { key: file.key, hook: file })
     // Alerts switched on last time start now, without waiting for the panel to be drawn.
     void loadAlertSettings()
       .then((settings) => {
