@@ -27,7 +27,7 @@ test("our corrections fix FO-29's number, and a bird with no elements is kept wi
   assert.equal(by["FO-29"].omm?.NORAD_CAT_ID, 24278)
   assert.equal(by["SO-125"].omm, undefined)
   assert.equal(by["CAS-4A"].omm, undefined)
-  assert.equal(catalog.length, 4, "nothing is dropped for lacking data")
+  assert.equal(catalog.length, 5, "nothing is dropped for lacking data, and SO-131 is added")
   // A correction replaces; it does not need the list to have the field.
   const fixed = buildCatalog(parseList(LIST), parseElements(ELEMENTS), { "SO-125": { norad: 7530 } })
   assert.equal(fixed.find((s) => s.name === "SO-125")?.omm?.NORAD_CAT_ID, 7530)

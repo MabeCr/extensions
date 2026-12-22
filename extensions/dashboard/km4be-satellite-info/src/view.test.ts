@@ -278,6 +278,17 @@ test("Reset does nothing when there is nothing to scrub", async () => {
   assert.equal(onRadio.values.scrub, undefined)
 })
 
+test("with one radio, the Radio page says why its uplink cannot be chosen", async () => {
+  const rig = { id: "705", name: "IC-705", status: "connected", stale: false, problem: null, frequencyHz: 145_000_000, mode: "FM", modes: ["USB", "FM"], powerWatts: 5, transmitting: false, meters: {}, canTune: true }
+  const p = await panel({ width: 390, height: 700 }, { listRadios: () => [rig], readRadio: () => rig, setRadio: () => ({ accepted: true, state: null }) })
+  await openFirst(p, cfg, t0)
+  await p.event(cfg, t0, "tab_radio", "tab-radio", { value: 1 })
+  const scene = (await p.render(cfg, t0)).scene as unknown as { strings: Record<string, string>; controls: { id: string; disabled?: boolean }[] }
+  assert.match(scene.strings.uplinkNote, /^IC-705 is listening on the downlink, so it can't also track the uplink automatically/)
+  assert.equal(scene.controls.find((c) => c.id === "uplinkRadio")?.disabled, true)
+  assert.ok(JSON.stringify(scene).includes("uplinkNote"), "the note is laid out on the page")
+})
+
 test("the Radio page switches Doppler tracking on for its pass, which tunes the logging radio, and off again", async () => {
   const sets: Record<string, unknown>[] = []
   let frequencyHz = 145_000_000

@@ -27,6 +27,10 @@ export const statusUrl = (hours: number): string => `https://status.amsat.org/ap
 /// The categories the two datasets are stored under, which is where the rows are read from.
 export const LIST_CATEGORY = "km4be-satellite-list"
 export const ORBITS_CATEGORY = "km4be-satellite-orbits"
+/// SatNOGS's element sets for the satellites we add ourselves, a row each by NORAD number, for a satellite too new for CelesTrak's
+/// amateur group: the newer of the two is used.
+export const SATNOGS_CATEGORY = "km4be-satellite-satnogs"
+export const satnogsUrl = (norad: number): string => `https://db.satnogs.org/api/tle/?norad_cat_id=${norad}&format=json`
 const STATUS_MAX_AGE_MS = 10 * 60_000
 
 export interface Link {
@@ -61,6 +65,10 @@ export interface CuratedInfo {
   beaconMHz?: number
   links?: { label: string; url: string }[]
   tips?: string
+  /// A satellite the Ham2K list does not have yet, added from here with `norad`, `modulation`, `uplinks` and `downlinks`. Once the
+  /// list names it, or any satellite on the list has its NORAD number, the list's entry is used and this one is left out.
+  add?: boolean
+  modulation?: string
 }
 
 export interface Satellite extends ListedSatellite {
@@ -103,6 +111,16 @@ export function parseElements(raw: unknown): Map<number, Omm> {
   return out
 }
 
+/// Both sets of elements, the newer one for each satellite.
+export function newest(a: Map<number, Omm>, b: Map<number, Omm>): Map<number, Omm> {
+  const out = new Map(a)
+  for (const [id, omm] of b) {
+    const have = out.get(id)
+    if (!have || epochOf(omm) > epochOf(have)) out.set(id, omm)
+  }
+  return out
+}
+
 /// The list joined to the elements, with our corrections applied first. A
 /// correction can only fill in or replace; a bird is never dropped here.
 export function buildCatalog(
@@ -110,7 +128,11 @@ export function buildCatalog(
   elements: Map<number, Omm>,
   corrections: Record<string, CuratedInfo> = curated as Record<string, CuratedInfo>,
 ): Satellite[] {
-  return list.map((s) => {
+  const listed = new Set(list.map((s) => s.name.toLowerCase()))
+  const listedNorads = new Set(list.flatMap((s) => noradOf(s, corrections) ?? []))
+  // Nothing is added to a list the app has not downloaded yet: an empty list is the catalog not being there.
+  const added = list.length ? addedSatellites(corrections) : []
+  return [...list, ...added.filter((s) => !listed.has(s.name.toLowerCase()) && !listedNorads.has(s.norad!))].map((s) => {
     const info = corrections[s.name] ?? {}
     const norad = noradOf(s, corrections)
     return {
@@ -188,6 +210,13 @@ const READ_BATCH = 24
 let catalogMemo: { readAt: number; catalog: Catalog } | undefined
 let reading: Promise<Catalog> | undefined
 
+/// The satellites we add that the Ham2K list does not have (see `CuratedInfo.add`), as the list would give them.
+export function addedSatellites(corrections: Record<string, CuratedInfo> = curated as Record<string, CuratedInfo>): ListedSatellite[] {
+  return Object.entries(corrections).flatMap(([name, info]) =>
+    info.add && typeof info.norad === "number" ? [{ name, norad: info.norad, modulation: info.modulation ?? "", uplinks: info.uplinks ?? [], downlinks: info.downlinks ?? [] }] : [],
+  )
+}
+
 /// The NORAD number a satellite is placed by, with our corrections applied; undefined where there is none to use.
 export function noradOf(s: ListedSatellite, corrections: Record<string, CuratedInfo> = curated as Record<string, CuratedInfo>): number | undefined {
   const info = corrections[s.name] ?? {}
@@ -206,13 +235,16 @@ async function readCatalog(): Promise<Catalog> {
     // The app returns at most a hundred rows.
     if (rows.length >= 100) host.log("km4be-satellite-info: the satellite list is a hundred rows or more, and the app gives no more than that")
     const list = parseList([...rows].sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true })).map((r) => ({ name: r.name ?? r.key, ...(r.data ?? {}) })))
-    const wanted = [...new Set(list.flatMap((s) => noradOf(s) ?? []))]
+    const added = new Set(list.length ? addedSatellites().flatMap((s) => s.norad ?? []) : [])
+    const wanted = [...new Set([...list.flatMap((s) => noradOf(s) ?? []), ...added])]
     const found: unknown[] = []
     for (let i = 0; i < wanted.length; i += READ_BATCH) {
       const batch = await Promise.all(wanted.slice(i, i + READ_BATCH).map((id) => host.dbLookupSelectOne(ORBITS_CATEGORY, String(id))))
       for (const row of batch) found.push(row?.data)
     }
-    const elements = parseElements(found)
+    // A satellite we add may be too new for CelesTrak's amateur group: SatNOGS has it, and the newer element set wins.
+    const extra = await Promise.all(wanted.filter((id) => added.has(id)).map((id) => host.dbLookupSelectOne(SATNOGS_CATEGORY, String(id))))
+    const elements = newest(parseElements(found), parseElements(extra.map((row) => row?.data)))
     let elementsAt = 0
     for (const omm of elements.values()) elementsAt = Math.max(elementsAt, epochOf(omm))
     return { satellites: buildCatalog(list, elements), elementsAt }

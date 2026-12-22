@@ -13,7 +13,7 @@
 
 import type { PanelScene, PanelSceneControl, PanelSceneLayoutNode } from "@ham2k/extension-sdk"
 
-import { MAP_KEY } from "./map.ts"
+import { COVERAGE_KEY, MAP_KEY } from "./map.ts"
 import type { DetailModel } from "./detail.ts"
 import type { Report } from "./report.ts"
 import type { Kind } from "./status.ts"
@@ -461,6 +461,7 @@ export function detailStrings(d: DetailModel): Record<string, string> {
     d.radio.forEach((line, i) => put(radioKey(i), line))
     put("trackLine", trackLineOf(d))
     strings.uplinkRadio = d.tracking?.uplink ?? ""
+    if (d.tracking?.uplinkNote) put("uplinkNote", d.tracking.uplinkNote)
     put("rotorLine", d.tracking?.rotorLine || "Points the station's rotator at the satellite: where it will rise, then along the pass.")
     strings.rotator = d.tracking?.rotator ?? ""
     put("fillLine", d.tracking?.fillLine ?? "")
@@ -469,7 +470,8 @@ export function detailStrings(d: DetailModel): Record<string, string> {
 }
 
 /// The line under the map that says what is on it, or why there is no map.
-const mapKeyText = (d: DetailModel): string => (d.map ? MAP_KEY : "There is no orbit for this satellite, so its track cannot be drawn.")
+const mapKeyText = (d: DetailModel): string =>
+  d.map ? [MAP_KEY, COVERAGE_KEY[d.mapCoverage ?? "off"]].filter(Boolean).join(" ") : "There is no orbit for this satellite, so its track cannot be drawn."
 
 /// What the Radio page says of Doppler tracking: what it is doing, or, off, what the switch would do.
 export const trackLineOf = (d: DetailModel): string =>
@@ -674,6 +676,7 @@ export function buildDetailScene(d: DetailModel): PanelScene {
   children.push(
     { node: { row: [{ control: "track" }, { control: "uplinkRadio", flex: 1 }], spacing: dense.gap, crossAxisAlignment: "center" }, height: rowH },
     ...texts("trackLine", trackLineOf(d), "Doppler tracking", "label"),
+    ...(d.tracking?.uplinkNote ? texts("uplinkNote", d.tracking.uplinkNote, "Uplink", "label") : []),
     { node: { row: [{ control: "rotate" }, { control: "rotator", flex: 1 }], spacing: dense.gap, crossAxisAlignment: "center" }, height: rowH },
     ...texts("rotorLine", d.tracking?.rotorLine || ROTOR_HINT, "Rotator", "label"),
     { node: { control: "fill" }, height: rowH },

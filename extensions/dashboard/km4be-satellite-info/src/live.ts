@@ -14,6 +14,7 @@ import { positionLayers, readoutLayers } from "./detail.ts"
 import type { Theme } from "./detail.ts"
 import { footprintKm, lookAt, satrecFromOmm, subPoint } from "./orbit.ts"
 import type { Observer, Pass } from "./orbit.ts"
+import type { LiveShift } from "./doppler.ts"
 import { liveDoppler } from "./radio.ts"
 import { liveSpot, satelliteLayer } from "./sky.ts"
 import type { SkyPoint } from "./sky.ts"
@@ -31,6 +32,8 @@ export interface LiveTarget {
   theme: Theme
   /// The layers that draw had, which are all a patch may name.
   layers: Set<string>
+  /// While Doppler tracking follows this pass: what its last step worked out, so the readout gives the same figures.
+  reading?: () => { down?: LiveShift; up?: LiveShift } | null
 }
 
 export function liveTarget(instanceId: string, tab: "sky" | "map", satellite: Satellite, observer: Observer, pass: Pass, track: SkyPoint[], theme: Theme, layers: string[]): LiveTarget | null {
@@ -55,7 +58,7 @@ export function liveFrame(t: LiveTarget, now: number): PanelScenePatch {
   if (!look || !spot) return []
   const { x, y, svg } = satelliteLayer(spot, t.theme.sky)
   const steps: PanelScenePatch = [{ merge: ["layers", "satNow"], value: { x, y, svg } }]
-  const texts = [...readoutLayers(liveDoppler(t.satellite, t.observer, now, t.satrec), t.theme.text), ...positionLayers(look, t.theme.text)]
+  const texts = [...readoutLayers(t.reading?.() ?? liveDoppler(t.satellite, t.observer, now, t.satrec), t.theme.text), ...positionLayers(look, t.theme.text)]
   for (const l of texts) if (t.layers.has(l.id)) steps.push({ merge: ["layers", l.id], value: { text: l.text } })
   return steps
 }

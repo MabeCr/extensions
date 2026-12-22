@@ -132,8 +132,8 @@ test("a slider over the plot scrubs along the pass, with everything it shows wor
   assert.equal(samples("scrubDnFreq").length, track.length + 1)
   for (const i of [0, Math.floor(track.length / 2), track.length - 1]) {
     const rate = rangeRate(satrec, miami, track[i].at)!
-    assert.equal(samples("scrubDnFreq")[i], `↓ ${downlinkDoppler(29.45, rate).toFixed(4)}`)
-    assert.equal(samples("scrubUpFreq")[i], `↑ ${uplinkDoppler(145.9, rate).toFixed(4)}`)
+    assert.equal(samples("scrubDnFreq")[i], `↓ ${downlinkDoppler(29.45, rate).toFixed(5)}`)
+    assert.equal(samples("scrubUpFreq")[i], `↑ ${uplinkDoppler(145.9, rate).toFixed(5)}`)
     assert.equal(samples("scrubDnShift")[i], shiftText((downlinkDoppler(29.45, rate) - 29.45) * 1000))
     assert.match(String(samples("scrubAtTime")[i]), /^\d\d:\d\d:\d\dZ$/)
     assert.equal(samples("scrubAtElevation")[i], elevationText(track[i].elevation))
@@ -333,7 +333,7 @@ import type { CuratedInfo, Satellite } from "./data.ts"
 import { plausible } from "./radio.ts"
 
 test("the curated file is well formed: known fields, https links, sane numbers", () => {
-  const fields = new Set(["norad", "amsat", "uplinks", "downlinks", "inversion", "ctcssHz", "beaconMHz", "tips", "links"])
+  const fields = new Set(["norad", "amsat", "uplinks", "downlinks", "inversion", "ctcssHz", "beaconMHz", "tips", "links", "add", "modulation"])
   for (const [name, raw] of Object.entries(curated as Record<string, CuratedInfo>)) {
     for (const key of Object.keys(raw)) assert.ok(fields.has(key), `${name} has an unknown field ${key}`)
     if (raw.ctcssHz !== undefined) assert.ok(raw.ctcssHz > 60 && raw.ctcssHz < 260, `${name}'s tone`)
@@ -439,7 +439,7 @@ test("the Map page's caption is a line to a control, wrapped to the pane, and no
   await p.event(t0, "tab", "tab", { text: "map" })
   const map = await p.render(t0)
   const words = map.controls.filter((c) => /^mapKey_\d+$/.test(c.id)) as unknown as { id: string; label: string }[]
-  assert.equal(words.map((w) => w.label).join(" "), "Solid while it is above your horizon, from the green dot to the red. The ringed dot is where it is now, and the shaded circle is where it can be heard from.")
+  assert.equal(words.map((w) => w.label).join(" "), "Solid while it is above your horizon, from the green dot to the red. The ringed dot is where it is now, and the shaded circle is where it can be heard from. The teal area is where stations can work you during this pass, darker where they share it with you longer.")
   assert.ok(JSON.stringify(map.layout).includes('"wrap"'), "the app breaks the lines")
   assert.equal(map.strings.mapKey.length > 100, true, "the string is the whole caption")
 })

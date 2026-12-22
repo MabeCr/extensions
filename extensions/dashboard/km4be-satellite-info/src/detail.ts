@@ -5,6 +5,7 @@
 // sky, and what to tune to. Two tabs of a small screen, since a scene cannot
 // scroll: the Sky (plot and times) and the Radio (frequencies and Doppler).
 
+import type { CoverageMode } from "./coverage.ts"
 import type { Room } from "./wrap.ts"
 import type { PanelSceneControl, PanelSceneLayer } from "@ham2k/extension-sdk"
 
@@ -12,6 +13,7 @@ import type { Satellite } from "./data.ts"
 import { compass, lookAt, satrecFromOmm, wholePass } from "./orbit.ts"
 import type { Observer, Pass } from "./orbit.ts"
 import { clock, countdown } from "./passes.ts"
+import { freqText } from "./doppler.ts"
 import { liveDoppler, RADIO_LINES, radioLines, shiftText } from "./radio.ts"
 import type { LiveShift } from "./radio.ts"
 import { placeLabels } from "./labels.ts"
@@ -53,6 +55,8 @@ export interface DetailModel {
   map?: PanelSceneControl
   /// The line under the map: the moment picked on the track, or how to pick one.
   mapPick?: string
+  /// How the teal area of who can work you is drawn on the map.
+  mapCoverage?: CoverageMode
   /// Doppler tracking, as the page shows it; absent where the panel has not looked.
   tracking?: TrackingView
   /// The sky plot, with the compass letters, the times of rise, peak and set, and, while it is
@@ -79,8 +83,8 @@ export function readoutLayers(live: { down?: LiveShift; up?: LiveShift } | null,
     text: { literal: text, size: 12, color, align, fontWeight: 600 },
   })
   const layers: ReturnType<typeof line>[] = []
-  if (live?.down) layers.push(line("dnFreq", `↓ ${live.down.mhz.toFixed(4)}`, READOUT_BOXES[0].x, 0, "start"), line("dnShift", shiftText(live.down.kHz), READOUT_BOXES[0].x, 1, "start"))
-  if (live?.up) layers.push(line("upFreq", `↑ ${live.up.mhz.toFixed(4)}`, READOUT_BOXES[1].x, 0, "end"), line("upShift", shiftText(live.up.kHz), READOUT_BOXES[1].x, 1, "end"))
+  if (live?.down) layers.push(line("dnFreq", `↓ ${freqText(live.down.mhz)}`, READOUT_BOXES[0].x, 0, "start"), line("dnShift", shiftText(live.down.kHz), READOUT_BOXES[0].x, 1, "start"))
+  if (live?.up) layers.push(line("upFreq", `↑ ${freqText(live.up.mhz)}`, READOUT_BOXES[1].x, 0, "end"), line("upShift", shiftText(live.up.kHz), READOUT_BOXES[1].x, 1, "end"))
   return layers
 }
 
@@ -189,11 +193,12 @@ function mapOf(
   now: number,
   theme: Theme,
   utc: boolean,
-  options: { mapFull?: boolean; mapDwell?: boolean; mapAt?: { lat: number; lon: number } | null },
-): { map: PanelSceneControl; mapPick: string } {
+  options: { mapFull?: boolean; mapDwell?: boolean; mapAt?: { lat: number; lon: number } | null; mapCoverage?: CoverageMode },
+): { map: PanelSceneControl; mapPick: string; mapCoverage: CoverageMode } {
   const picked = options.mapAt ? pickOnTrack(satrec, observer, pass, options.mapAt) : null
   return {
-    map: passMap(satrec, observer, pass, now, theme.sky, theme.text, { full: options.mapFull === true, dwell: options.mapDwell === true, picked }),
+    map: passMap(satrec, observer, pass, now, theme.sky, theme.text, { full: options.mapFull === true, dwell: options.mapDwell === true, picked, coverage: options.mapCoverage ?? "off" }),
+    mapCoverage: options.mapCoverage ?? "off",
     mapPick: picked ? pickedText(picked, clock(picked.at, pass.aos, utc, true)) : pickHint(options.mapDwell === true),
   }
 }
@@ -213,10 +218,14 @@ export function buildDetail(
     pane?: { width: number; height: number }
     skyPercent?: number
     mapFull?: boolean
+    mapCoverage?: CoverageMode
     /// The app hears a pointer resting on the map (API 28).
     mapDwell?: boolean
     /// Where the operator tapped or rested on the map, to find the moment of the pass under it.
     mapAt?: { lat: number; lon: number } | null
+    /// While Doppler tracking follows this pass: the frequency at the satellite it follows, and what its last step worked out,
+    /// so that the readout gives the same figures as tracking does.
+    tracking?: { tuned: number | null; reading: { down?: LiveShift; up?: LiveShift } | null }
   } = {},
 ): DetailModel {
   const pass = completePass(satellite, observer, listed, now)
@@ -229,8 +238,8 @@ export function buildDetail(
   const underWay = now >= pass.aos && now <= pass.los
   // While it is overhead: exactly where it is, and what the Doppler shift is this instant.
   const here = underWay && satrec ? lookAt(satrec, observer, now) : null
-  const live = underWay ? liveDoppler(satellite, observer, now) : null
-  const scrub = buildScrub(satellite, observer, pass, track, utc, theme.text, theme.sky.path)
+  const live = underWay ? (options.tracking?.reading ?? liveDoppler(satellite, observer, now, satrec, options.tracking?.tuned)) : null
+  const scrub = buildScrub(satellite, observer, pass, track, utc, theme.text, theme.sky.path, options.tracking?.tuned)
   const shown = [...readoutLayers(live, theme.text), ...positionLayers(here, theme.text)]
   const readout = scrub ? hideWhileScrubbing(shown, scrub.rest) : shown
   const radio = radioLines(satellite, observer, pass, now)

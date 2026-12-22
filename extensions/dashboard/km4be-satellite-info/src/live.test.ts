@@ -95,8 +95,8 @@ test("under way, the plot has the Doppler shift in its top corners, and the sate
   const rate = rangeRate(satrec, miami, mid)!
   const byId = Object.fromEntries(detail.sky.readout.map((l) => [l.id, l.text!.literal]))
   // AO-7 is heard on 29.4-29.5 MHz (center 29.45) and sent to on 145.85-145.95 (center 145.9).
-  assert.equal(byId.dnFreq, `↓ ${downlinkDoppler(29.45, rate).toFixed(4)}`)
-  assert.equal(byId.upFreq, `↑ ${uplinkDoppler(145.9, rate).toFixed(4)}`)
+  assert.equal(byId.dnFreq, `↓ ${downlinkDoppler(29.45, rate).toFixed(5)}`)
+  assert.equal(byId.upFreq, `↑ ${uplinkDoppler(145.9, rate).toFixed(5)}`)
   assert.equal(byId.dnShift, shiftText((downlinkDoppler(29.45, rate) - 29.45) * 1000))
   assert.equal(byId.upShift, shiftText((uplinkDoppler(145.9, rate) - 145.9) * 1000))
   // The downlink goes to the top left and the uplink to the top right, in the empty corners.

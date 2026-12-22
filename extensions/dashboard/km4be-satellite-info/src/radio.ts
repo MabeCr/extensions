@@ -7,6 +7,11 @@
 import type { Link, Satellite } from "./data.ts"
 import { downlinkDoppler, rangeRate, satrecFromOmm, uplinkDoppler } from "./orbit.ts"
 import type { Observer, Pass } from "./orbit.ts"
+import { dopplerPair, plausible } from "./doppler.ts"
+import type { LiveShift } from "./doppler.ts"
+
+export { plausible } from "./doppler.ts"
+export type { LiveShift } from "./doppler.ts"
 
 /// Lines the radio page has room for: the kind of transponder, a header, two lines for each of up
 /// to three links, and three more for what else is known of the bird.
@@ -37,12 +42,6 @@ const center = (l: Link): number => (l.lowerMHz + l.upperMHz) / 2
 
 /// "435.800–435.900", or one frequency when the band is a point.
 export const band = (l: Link): string => (l.lowerMHz === l.upperMHz ? l.lowerMHz.toFixed(3) : `${l.lowerMHz.toFixed(3)}–${l.upperMHz.toFixed(3)}`)
-
-/// Whether a link's range is a band a transponder could be: above zero, low to high, and
-/// no wider than half again its own bottom. The Ham2K list is kept by hand and has had a
-/// downlink of 145.825–435.88 MHz, whose center is a frequency nothing transmits on; a
-/// figure like that is left out, not tuned to.
-export const plausible = (l: Link): boolean => l.lowerMHz > 0 && l.upperMHz >= l.lowerMHz && l.upperMHz <= l.lowerMHz * 1.5
 
 /// The links worth listing, downlinks first (that is what is tuned to first), a few
 /// in all, and how many were left out as implausible.
@@ -100,12 +99,6 @@ export function radioLines(satellite: Satellite, observer: Observer, pass: Pass,
   return lines.slice(0, RADIO_LINES)
 }
 
-/// A frequency to tune to or send on right now, and how far it is from the nominal one.
-export interface LiveShift {
-  mhz: number
-  /// Positive when above the nominal frequency.
-  kHz: number
-}
 
 /// The Doppler shift of the first downlink and the first uplink at `now` (`satrec` saves working the orbit out afresh for each of many moments): where the
 /// satellite is and how fast it is closing or opening, as seen from `observer`. Null when there is
@@ -117,23 +110,20 @@ export interface LiveShift {
 /// satellite hears the band's center. Worked out from the same orbit as everything else, so it is as
 /// good as the orbit and the device's clock: a day-old orbit and a clock a second out are each about
 /// a hundred hertz at 435 MHz.
+///
+/// `downAtSatellite` is the frequency at the satellite being listened to, when Doppler tracking has followed the operator
+/// tuning across a transponder; the middle otherwise. The arithmetic is `dopplerPair`'s, the same that tracking tunes with.
 export function liveDoppler(
   satellite: Satellite,
   observer: Observer,
   now: number,
   satrec = satellite.omm ? satrecFromOmm(satellite.omm) : null,
+  downAtSatellite?: number | null,
 ): { down?: LiveShift; up?: LiveShift } | null {
   if (!satrec) return null
   const rate = rangeRate(satrec, observer, now)
   if (rate === null) return null
-  const { shown } = links(satellite)
-  const shift = (nominal: number, mhz: number): LiveShift => ({ mhz, kHz: (mhz - nominal) * 1000 })
-  const down = shown.find((l) => l.arrow === "↓")
-  const up = shown.find((l) => l.arrow === "↑")
-  return {
-    down: down && shift(center(down.link), downlinkDoppler(center(down.link), rate)),
-    up: up && shift(center(up.link), uplinkDoppler(center(up.link), rate)),
-  }
+  return dopplerPair(satellite, rate, downAtSatellite)
 }
 
 /// `+12.3 kHz`, with a true minus sign, and never a minus on a shift that rounds to nothing.
